@@ -912,7 +912,9 @@ function openSetup(first) {
 
 // ---------- menu / settings, history, low stock ----------
 async function openMenu() {
-  let info = null;
+  let info = null, laptop = null;
+  const onLaptop = !IN_APP && ['localhost', '127.0.0.1'].includes(location.hostname);
+  if (onLaptop) { try { laptop = await (await net('api/laptop', { timeout: 1500 })).json(); } catch { } }
   if (!IN_APP || settings.server) { try { info = await (await net(apiUrl('api/info'), { timeout: 1500 })).json(); } catch { } }
   openModal(() => {
     const total = Object.values(items).reduce((s, i) => s + Math.max(0, i.qty), 0);
@@ -931,6 +933,11 @@ async function openMenu() {
       <div class="setrow"><input id="lowIn" type="number" inputmode="numeric" value="${settings.low}"><button class="btn" id="lowBtn">Save</button></div>
       <label>This device's name (shows in history)</label>
       <div class="setrow"><input id="devIn" value="${esc(deviceName)}"><button class="btn" id="devBtn">Save</button></div>
+      ${laptop && laptop.windows ? `<div class="laptopbox"><h3>This laptop</h3>
+        <label class="check"><input type="checkbox" id="lpAuto" ${laptop.autostart ? 'checked' : ''}> Start Stock Deck by itself when this laptop turns on</label>
+        <div class="muted small">Closing this window doesn't stop Stock Deck: it keeps running so the tablets can sync. Open it again from the <b>Stock Deck</b> icon on the Desktop or in the Start menu.</div>
+        <div class="row gap"><button class="btn" id="lpShort">Re-make Desktop & Start menu icons</button><button class="btn danger" id="lpQuit">Stop Stock Deck</button></div>
+        <div class="muted small" style="margin-top:8px">Data folder: ${esc(laptop.data)}</div></div>` : ''}
       ${IN_APP ? '' : `<label>Screen style on this device</label><div class="seg three">${[['auto', 'Automatic'], ['deck', 'Tablet (big cards)'], ['desk', 'Laptop']].map(([v, l]) => `<button data-layout="${v}" class="${(settings.layout || 'auto') === v ? 'on' : ''}">${l}</button>`).join('')}</div>`}
       <div class="muted small">${IN_APP ? `Laptop: ${esc(settings.server || 'not set')} · ` : ''}${online ? 'connected' : 'offline'} · ${plural(pending.length, 'change')} and ${plural(photoUploads.length, 'photo')} waiting · last sync ${lastSync ? new Date(lastSync).toLocaleString() : 'never'}</div>`;
   });
@@ -944,8 +951,13 @@ async function openMenu() {
     if (id === 'mHist') openHistory();
     if (id === 'mServer') openSetup(false);
     if (id === 'mSync') sync().then(ok => toast(ok ? 'Synced' : 'The center laptop is not reachable'));
+    if (id === 'lpAuto') net('api/laptop', { method: 'POST', body: JSON.stringify({ autostart: e.target.checked }) }).then(r => toast(r.ok ? (e.target.checked ? 'Stock Deck will start with this laptop' : 'Stock Deck will not start by itself') : 'Could not change that setting'));
     if (id === 'lowBtn') { settings.low = parseInt($('#lowIn').value, 10) || 0; save('inv.settings', settings); render(); toast('Saved'); }
     if (id === 'devBtn') { const v = $('#devIn').value.trim(); if (v) { deviceName = v.slice(0, 40); save('inv.device', deviceName); if (atEvent()) { push({ type: 'kit_info', loc: MY_KIT, name: deviceName }); commit(); } toast('Saved'); } }
+    if (id === 'lpShort') net('api/laptop', { method: 'POST', body: JSON.stringify({ shortcuts: true }) }).then(r => toast(r.ok ? 'Icons added to the Desktop and Start menu' : 'Could not make the icons'));
+    if (id === 'lpQuit' && confirm('Stop Stock Deck on this laptop? Tablets keep working offline but can\'t sync until you open it again.')) {
+      net('api/quit', { method: 'POST', body: '{}' }).then(() => { document.body.innerHTML = '<div class="stopped"><h1>Stock Deck is stopped</h1><p>Open it again from the Stock Deck icon on the Desktop or in the Start menu. You can close this window.</p></div>'; });
+    }
     const l = e.target.closest('[data-layout]'); if (l) { settings.layout = l.dataset.layout; save('inv.settings', settings); location.href = location.pathname; }
   };
 }

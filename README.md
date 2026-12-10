@@ -21,13 +21,17 @@ Once the laptop is running, a tablet on the center WiFi can also get the app fro
 2. Double-click it.
    - If Windows says *"Windows protected your PC"*, click **More info → Run anyway**. It shows this because the app is new and unsigned.
    - If the firewall asks, tick **Private networks** and click **Allow**. Tablets can't connect without this.
-3. A black window shows **the address for the tablets** (e.g. `192.168.1.50`), and the laptop screen opens in your browser.
-4. **Keep the black window open.** You can minimize it. While it's closed, the tablets still work but can't sync.
+3. Stock Deck opens in **its own window** (no browser tabs, no black command window). The first time, it also:
+   - puts a **Stock Deck** icon on the **Desktop** and in the **Start menu**, and
+   - sets itself to **start by itself when the laptop turns on**.
+4. **Closing the window doesn't stop it.** Stock Deck keeps running quietly so the tablets can always sync. To open it again, use the Stock Deck icon.
+5. The address the tablets need is shown at the bottom left of the window ("Tablets connect to…").
 
-Nothing gets installed. All data (including photos) goes in a `StockDeck-data` folder next to the EXE, with daily backups kept for 30 days. To move to another computer, copy the folder.
+Under **Settings** (bottom of the left menu), you can turn off "start when the laptop turns on", re-make the icons, or **Stop Stock Deck**.
+
+Nothing gets installed. All data (including photos) goes in a `StockDeck-data` folder next to the EXE, with daily backups kept for 30 days. To move to another computer, copy the folder. If you move StockDeck.exe, open it once from its new place, then use **Settings → Re-make icons**.
 
 **Make the address permanent:** in your WiFi router's settings, find **DHCP reservation** (also called *Address reservation* or *Static lease*) and reserve the laptop's current address.
-To start Stock Deck when the laptop turns on, press `Win + R`, type `shell:startup`, and put a shortcut to StockDeck.exe there.
 
 ## 2. Tablets
 

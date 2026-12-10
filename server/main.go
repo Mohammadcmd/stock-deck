@@ -6,8 +6,8 @@ package main
 
 import (
 	"bufio"
-	"encoding/base64"
 	"embed"
+	"encoding/base64"
 	"encoding/csv"
 	"encoding/json"
 	"errors"
@@ -15,13 +15,12 @@ import (
 	"fmt"
 	"io"
 	"io/fs"
+	"log"
 	"net"
 	"net/http"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"regexp"
-	"runtime"
 	"sort"
 	"strconv"
 	"strings"
@@ -34,6 +33,9 @@ var webFS embed.FS
 
 //go:embed apk
 var apkFS embed.FS
+
+//go:embed assets/StockDeck.ico
+var iconICO []byte
 
 const SEP = "\x1f"
 
@@ -100,9 +102,9 @@ func newStore(dir string) *Store {
 		kits: map[string]*Kit{}, devices: map[string]*Device{}, photos: map[string]string{}, seen: map[string]bool{}}
 }
 
-func key(p []string) string { return strings.Join(p, SEP) }
+func key(p []string) string   { return strings.Join(p, SEP) }
 func label(p []string) string { return strings.Join(p, " › ") }
-func now() float64          { return float64(time.Now().UnixNano()) / 1e9 }
+func now() float64            { return float64(time.Now().UnixNano()) / 1e9 }
 
 // ---------- reading op fields ----------
 type Op map[string]any
@@ -749,17 +751,6 @@ func cors(h http.Handler) http.Handler {
 	})
 }
 
-func openBrowser(url string) {
-	switch runtime.GOOS {
-	case "windows":
-		exec.Command("rundll32", "url.dll,FileProtocolHandler", url).Start()
-	case "darwin":
-		exec.Command("open", url).Start()
-	default:
-		exec.Command("xdg-open", url).Start()
-	}
-}
-
 func exeDir() string {
 	if p, err := os.Executable(); err == nil {
 		if rp, err := filepath.EvalSymlinks(p); err == nil {
@@ -775,20 +766,80 @@ func exeDir() string {
 }
 
 func fail(msg string) {
-	fmt.Println("\n  ERROR: " + msg)
-	fmt.Println("\n  Press Enter to close.")
-	bufio.NewReader(os.Stdin).ReadString('\n')
+	log.Println("ERROR:", msg)
+	showMessage("Stock Deck", msg, true)
 	os.Exit(1)
+}
+
+// Laptop settings kept next to the data (start with Windows, first-run setup done).
+type LaptopSettings struct {
+	Autostart bool `json:"autostart"`
+	SetupDone bool `json:"setup_done"`
+}
+
+func loadLaptop(dir string) LaptopSettings {
+	ls := LaptopSettings{Autostart: true}
+	if b, err := os.ReadFile(filepath.Join(dir, "laptop.json")); err == nil {
+		json.Unmarshal(b, &ls)
+	}
+	return ls
+}
+func saveLaptop(dir string, ls LaptopSettings) {
+	b, _ := json.MarshalIndent(ls, "", "  ")
+	os.WriteFile(filepath.Join(dir, "laptop.json"), b, 0o644)
+}
+
+func alreadyRunning(port int) bool {
+	c := http.Client{Timeout: 1500 * time.Millisecond}
+	r, err := c.Get(fmt.Sprintf("http://127.0.0.1:%d/api/ping", port))
+	if err != nil {
+		return false
+	}
+	defer r.Body.Close()
+	var j map[string]any
+	json.NewDecoder(r.Body).Decode(&j)
+	return j["app"] == "stockdeck"
+}
+
+func fromThisComputer(r *http.Request) bool {
+	host, _, err := net.SplitHostPort(r.RemoteAddr)
+	if err != nil {
+		return false
+	}
+	ip := net.ParseIP(host)
+	return ip != nil && ip.IsLoopback()
 }
 
 func main() {
 	port := flag.Int("port", 8080, "port to listen on")
 	dataDir := flag.String("data", "", "folder for the inventory data (default: StockDeck-data next to the program)")
 	noBrowser := flag.Bool("no-browser", false, "don't open the laptop screen automatically")
+	background := flag.Bool("background", false, "run without opening a window (used when Windows starts)")
 	flag.Parse()
 	if *dataDir == "" {
 		*dataDir = filepath.Join(exeDir(), "StockDeck-data")
 	}
+	appURL := fmt.Sprintf("http://localhost:%d/?desk=1", *port)
+	openWindow := !*noBrowser && !*background
+
+	// Already running (e.g. started with Windows)? Just open the window.
+	if alreadyRunning(*port) {
+		if openWindow {
+			openAppWindow(appURL)
+		}
+		return
+	}
+	if err := os.MkdirAll(*dataDir, 0o755); err != nil {
+		fail("Stock Deck can't create its data folder:\n" + *dataDir + "\n\n" + err.Error() + "\n\nMove StockDeck.exe into a folder you can write to, like Documents\\StockDeck.")
+	}
+	if lf, err := os.OpenFile(filepath.Join(*dataDir, "stockdeck.log"), os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o644); err == nil {
+		if isWindows {
+			log.SetOutput(lf)
+		} else {
+			log.SetOutput(io.MultiWriter(os.Stdout, lf))
+		}
+	}
+	log.SetFlags(log.LstdFlags)
 
 	st := newStore(*dataDir)
 	if err := st.load(); err != nil {
@@ -797,7 +848,9 @@ func main() {
 	go st.backupLoop()
 
 	mux := http.NewServeMux()
-	mux.HandleFunc("/api/ping", func(w http.ResponseWriter, r *http.Request) { writeJSON(w, 200, map[string]any{"ok": true, "app": "stockdeck"}) })
+	mux.HandleFunc("/api/ping", func(w http.ResponseWriter, r *http.Request) {
+		writeJSON(w, 200, map[string]any{"ok": true, "app": "stockdeck"})
+	})
 	mux.HandleFunc("/api/info", func(w http.ResponseWriter, r *http.Request) {
 		_, err := fs.Stat(apkFS, "apk/StockDeck.apk")
 		writeJSON(w, 200, map[string]any{"ips": lanIPs(), "port": *port, "apk": err == nil})
@@ -908,33 +961,70 @@ func main() {
 	sub, _ := fs.Sub(webFS, "web")
 	mux.Handle("/", http.FileServer(http.FS(sub)))
 
+	// This laptop's own settings (only from this computer, not from tablets)
+	exe, _ := os.Executable()
+	icoPath := filepath.Join(*dataDir, "StockDeck.ico")
+	os.WriteFile(icoPath, iconICO, 0o644)
+	laptop := loadLaptop(*dataDir)
+	if isWindows {
+		setAutostart(laptop.Autostart, exe) // also fixes the path if the EXE was moved
+		if !laptop.SetupDone {
+			if err := makeShortcuts(exe, icoPath); err != nil {
+				log.Println("shortcuts:", err)
+			}
+			laptop.SetupDone = true
+			saveLaptop(*dataDir, laptop)
+		}
+	}
+	mux.HandleFunc("/api/laptop", func(w http.ResponseWriter, r *http.Request) {
+		if !fromThisComputer(r) {
+			writeJSON(w, 403, map[string]string{"error": "only on the center laptop"})
+			return
+		}
+		if r.Method == http.MethodPost {
+			var req struct {
+				Autostart *bool `json:"autostart"`
+				Shortcuts bool  `json:"shortcuts"`
+			}
+			json.NewDecoder(r.Body).Decode(&req)
+			if req.Autostart != nil {
+				laptop.Autostart = *req.Autostart
+				if err := setAutostart(laptop.Autostart, exe); err != nil {
+					writeJSON(w, 500, map[string]string{"error": err.Error()})
+					return
+				}
+				saveLaptop(*dataDir, laptop)
+			}
+			if req.Shortcuts {
+				if err := makeShortcuts(exe, icoPath); err != nil {
+					writeJSON(w, 500, map[string]string{"error": err.Error()})
+					return
+				}
+			}
+		}
+		writeJSON(w, 200, map[string]any{"windows": isWindows, "autostart": laptop.Autostart, "data": *dataDir, "exe": exe})
+	})
+	mux.HandleFunc("/api/quit", func(w http.ResponseWriter, r *http.Request) {
+		if !fromThisComputer(r) || r.Method != http.MethodPost {
+			writeJSON(w, 403, map[string]string{"error": "only on the center laptop"})
+			return
+		}
+		writeJSON(w, 200, map[string]bool{"ok": true})
+		log.Println("Stopped from Settings")
+		go func() { time.Sleep(400 * time.Millisecond); os.Exit(0) }()
+	})
+
 	ln, err := net.Listen("tcp", fmt.Sprintf(":%d", *port))
 	if err != nil {
-		fail(fmt.Sprintf("port %d is busy. Is Stock Deck already open in another window?", *port))
+		fail(fmt.Sprintf("Stock Deck can't start because port %d is being used by another program.", *port))
 	}
 	ips := lanIPs()
-	fmt.Println("==============================================================")
-	fmt.Println("  STOCK DECK - center laptop is running")
-	fmt.Println("==============================================================")
-	fmt.Println("  Type this address into each tablet's Stock Deck app:")
-	if len(ips) == 0 {
-		fmt.Println("      (not connected to WiFi yet)")
+	log.Printf("Stock Deck running on port %d. Tablets connect to: %v. Data: %s", *port, ips, *dataDir)
+	if !isWindows {
+		fmt.Printf("\n  Stock Deck is running.\n  Tablets connect to: %s\n  Laptop screen: %s\n\n", strings.Join(ips, ", "), appURL)
 	}
-	for _, ip := range ips {
-		fmt.Printf("      %s\n", ip)
-	}
-	fmt.Println()
-	if len(ips) > 0 {
-		fmt.Printf("  Install the tablet app: on the tablet, open Chrome and go to\n      http://%s:%d/apk\n\n", ips[0], *port)
-	}
-	fmt.Printf("  Laptop screen: http://localhost:%d/?desk=1\n", *port)
-	fmt.Printf("  Data folder:   %s\n", *dataDir)
-	fmt.Println()
-	fmt.Println("  KEEP THIS WINDOW OPEN (you can minimize it).")
-	fmt.Println("  Closing it turns the server off; tablets keep working offline.")
-	fmt.Println("==============================================================")
-	if !*noBrowser {
-		go func() { time.Sleep(600 * time.Millisecond); openBrowser(fmt.Sprintf("http://localhost:%d/?desk=1", *port)) }()
+	if openWindow {
+		go func() { time.Sleep(500 * time.Millisecond); openAppWindow(appURL) }()
 	}
 	if err := http.Serve(ln, cors(mux)); err != nil {
 		fail(err.Error())

@@ -274,3 +274,7 @@ details.more { margin-top: 12px; border-top: 1px solid var(--line); padding-top:
   .hero { flex-direction: column; align-items: flex-start; } .hero-art { width: 120px; height: 120px; } .hero-info h1 { font-size: 30px; }
   #countBar { flex-direction: column; align-items: stretch; }
 }
+
+.laptopbox { border: 1px solid var(--line); border-radius: 14px; padding: 4px 14px 14px; margin: 12px 0; }
+.stopped { display: flex; flex-direction: column; align-items: center; justify-content: center; height: 100vh; text-align: center; color: var(--muted); padding: 20px; }
+.stopped h1 { color: var(--text); }

@@ -27,7 +27,7 @@ cp dist/StockDeck.apk server/apk/StockDeck.apk
 echo "== Laptop app (EXE)"
 cd server
 [ -f go.mod ] || go mod init stockdeck >/dev/null 2>&1
-GOOS=windows GOARCH=amd64 CGO_ENABLED=0 go build -trimpath -ldflags "-s -w" -o ../dist/StockDeck.exe .
+GOOS=windows GOARCH=amd64 CGO_ENABLED=0 go build -trimpath -ldflags "-s -w -H=windowsgui" -o ../dist/StockDeck.exe .
 GOOS=linux GOARCH=amd64 CGO_ENABLED=0 go build -trimpath -o ../build/stockdeck-linux .
 cd ..
 ls -la dist
