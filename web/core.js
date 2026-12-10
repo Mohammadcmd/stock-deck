@@ -53,7 +53,7 @@ function net(url, opts = {}) {
   });
   const ctrl = new AbortController(); const t = setTimeout(() => ctrl.abort(), timeout);
   return fetch(url, { method: opts.method || 'GET', body: opts.body, headers: opts.body ? { 'Content-Type': 'application/json' } : undefined, signal: ctrl.signal })
-    .finally(() => clearTimeout(t));
+    .then(r => { clearTimeout(t); return r; }, e => { clearTimeout(t); throw e; });
 }
 window.sdResume = () => sync();
 

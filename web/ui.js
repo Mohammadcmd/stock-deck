@@ -115,7 +115,7 @@ function dcard(path, leaves, isSingle) {
   const sorted = isSingle ? leaves : leaves.slice().sort((a, b) => cmpName(last(a.path), last(b.path)));
   const total = leaves.reduce((s, i) => s + i.qty, 0), away = leaves.reduce((s, i) => s + awayQty(i.id), 0);
   return `<div class="dcard">
-    <button class="dimg" data-act="photoFor" data-p="${encP(ppath)}" title="Add or change photo">${src ? `<img src="${src}" alt="">` : '<span>📷<br>Add photo</span>'}</button>
+    <button class="dimg ${src ? 'hasimg' : ''}" data-act="photoFor" data-p="${encP(ppath)}" title="Add or change photo">${src ? `<img src="${src}" alt="">` : '<span>📷<br>Add photo</span>'}</button>
     <div class="dbody">
       ${isSingle ? `<div class="dname">${esc(last(path))}</div>` : `<button class="dname link" data-nav="${encP(path)}">${esc(last(path))}</button>`}
       <div class="dpath">${esc(path.slice(0, -1).join(' › '))}${leaves[0].barcode && isSingle ? ' · ' + esc(leaves[0].barcode) : ''}</div>
@@ -400,7 +400,7 @@ function openItem(id) {
     sheet.dataset.for = id;
     const src = photoSrc(artFor(it.path, false));
     sheet.innerHTML = head(last(it.path), it.path.slice(0, -1).join(' › ')) + `
-      <div class="itemtop"><button class="itemphoto" id="phBtn">${src ? `<img src="${src}" alt="">` : '<span>📷<br>Add photo</span>'}</button>
+      <div class="itemtop"><button class="itemphoto ${src ? 'hasimg' : ''}" id="phBtn">${src ? `<img src="${src}" alt="">` : '<span>📷<br>Add photo</span>'}</button>
         <div class="itemnum">${atEvent() ? '<div class="k">WITH YOU AT ' + esc(event.name.toUpperCase()) + '</div>' : '<div class="k">AT THE CENTER</div>'}
         <div class="bigqty ${stockClass(q)}">${q}</div><div class="stocknote muted">${esc(note)}</div></div></div>
       ${atEvent() ? `<button class="btn sell wide" data-d="-1">💵 Sold 1</button><div class="adj">${[-5, -1, 1, 5].map(n => `<button class="adjbtn ${n < 0 ? 'neg' : 'pos'}" data-d="${n}">${n > 0 ? '+' : '−'}${Math.abs(n)}</button>`).join('')}</div>`
