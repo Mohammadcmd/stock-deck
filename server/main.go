@@ -1,0 +1,942 @@
+// Stock Deck - center laptop server.
+// Build:  GOOS=windows GOARCH=amd64 go build -o StockDeck.exe
+// Double-click StockDeck.exe: it serves the inventory app on port 8080 and opens the laptop screen.
+// Data lives in a "StockDeck-data" folder next to the EXE. Nothing is installed on the computer.
+package main
+
+import (
+	"bufio"
+	"encoding/base64"
+	"embed"
+	"encoding/csv"
+	"encoding/json"
+	"errors"
+	"flag"
+	"fmt"
+	"io"
+	"io/fs"
+	"net"
+	"net/http"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"regexp"
+	"runtime"
+	"sort"
+	"strconv"
+	"strings"
+	"sync"
+	"time"
+)
+
+//go:embed web
+var webFS embed.FS
+
+//go:embed apk
+var apkFS embed.FS
+
+const SEP = "\x1f"
+
+type Item struct {
+	ID      string   `json:"id"`
+	Path    []string `json:"path"`
+	Qty     int      `json:"qty"`
+	Barcode string   `json:"barcode"`
+}
+
+type Kit struct {
+	Loc     string         `json:"loc"`
+	Name    string         `json:"name"`
+	Event   string         `json:"event"`
+	Active  bool           `json:"active"`
+	Started float64        `json:"started"`
+	Updated float64        `json:"updated"`
+	Stock   map[string]int `json:"stock"`
+}
+
+type Device struct {
+	Name     string  `json:"name"`
+	LastSeen float64 `json:"last_seen"`
+}
+
+type Snapshot struct {
+	Items   []*Item            `json:"items"`
+	Aliases map[string]string  `json:"aliases"`
+	Kits    map[string]*Kit    `json:"kits"`
+	Devices map[string]*Device `json:"devices"`
+	Photos  map[string]string  `json:"photos"`
+	Version int                `json:"version"`
+	Applied int                `json:"applied"` // number of log lines included
+}
+
+type LogLine struct {
+	OpID     string          `json:"op_id"`
+	Device   string          `json:"device"`
+	DeviceID string          `json:"device_id"`
+	Ts       float64         `json:"ts"`
+	Received float64         `json:"received"`
+	Type     string          `json:"type"`
+	Label    string          `json:"label"`
+	Op       json.RawMessage `json:"op"`
+}
+
+type Store struct {
+	mu      sync.Mutex
+	dir     string
+	items   map[string]*Item
+	byPath  map[string]string
+	aliases map[string]string
+	kits    map[string]*Kit
+	devices map[string]*Device
+	photos  map[string]string // path key -> photo id
+	version int
+	applied int
+	seen    map[string]bool
+	history []LogLine
+}
+
+func newStore(dir string) *Store {
+	return &Store{dir: dir, items: map[string]*Item{}, byPath: map[string]string{}, aliases: map[string]string{},
+		kits: map[string]*Kit{}, devices: map[string]*Device{}, photos: map[string]string{}, seen: map[string]bool{}}
+}
+
+func key(p []string) string { return strings.Join(p, SEP) }
+func label(p []string) string { return strings.Join(p, " › ") }
+func now() float64          { return float64(time.Now().UnixNano()) / 1e9 }
+
+// ---------- reading op fields ----------
+type Op map[string]any
+
+func (o Op) str(k string) string {
+	if v, ok := o[k]; ok && v != nil {
+		switch t := v.(type) {
+		case string:
+			return t
+		case float64:
+			return strconv.FormatFloat(t, 'f', -1, 64)
+		case bool:
+			return strconv.FormatBool(t)
+		}
+	}
+	return ""
+}
+func (o Op) has(k string) bool { v, ok := o[k]; return ok && v != nil }
+func (o Op) num(k string) int {
+	switch t := o[k].(type) {
+	case float64:
+		return int(t)
+	case string:
+		n, _ := strconv.Atoi(strings.TrimSpace(t))
+		return n
+	}
+	return 0
+}
+func (o Op) path(k string) []string {
+	arr, _ := o[k].([]any)
+	out := []string{}
+	for _, v := range arr {
+		s := strings.TrimSpace(fmt.Sprint(v))
+		if s == "" {
+			continue
+		}
+		if len([]rune(s)) > 120 {
+			s = string([]rune(s)[:120])
+		}
+		out = append(out, s)
+		if len(out) == 8 {
+			break
+		}
+	}
+	return out
+}
+
+func startsWith(p, pre []string) bool {
+	if len(pre) > len(p) {
+		return false
+	}
+	for i := range pre {
+		if p[i] != pre[i] {
+			return false
+		}
+	}
+	return true
+}
+
+// ---------- applying changes (must match applyOp in web/app.js) ----------
+func (s *Store) resolve(id string) string {
+	seen := map[string]bool{}
+	for !seen[id] {
+		seen[id] = true
+		t, ok := s.aliases[id]
+		if !ok {
+			return id
+		}
+		id = t
+	}
+	return id
+}
+
+func (s *Store) kit(loc string) *Kit {
+	k := s.kits[loc]
+	if k == nil {
+		k = &Kit{Loc: loc, Stock: map[string]int{}}
+		s.kits[loc] = k
+	}
+	if k.Stock == nil {
+		k.Stock = map[string]int{}
+	}
+	return k
+}
+
+func (s *Store) add(loc, id string, n int, set bool, t float64) {
+	it := s.items[id]
+	if it == nil {
+		return
+	}
+	if loc == "" || loc == "center" {
+		if set {
+			it.Qty = n
+		} else {
+			it.Qty += n
+		}
+		return
+	}
+	k := s.kit(loc)
+	v := n
+	if !set {
+		v = k.Stock[id] + n
+	}
+	if v == 0 {
+		delete(k.Stock, id)
+	} else {
+		k.Stock[id] = v
+	}
+	k.Updated = t
+}
+
+func (s *Store) merge(src *Item, dst string) {
+	d := s.items[dst]
+	d.Qty += src.Qty
+	if src.Barcode != "" && d.Barcode == "" {
+		d.Barcode = src.Barcode
+	}
+	for _, k := range s.kits {
+		if n, ok := k.Stock[src.ID]; ok {
+			delete(k.Stock, src.ID)
+			if v := k.Stock[dst] + n; v != 0 {
+				k.Stock[dst] = v
+			} else {
+				delete(k.Stock, dst)
+			}
+		}
+	}
+	sk, dk := key(src.Path), key(d.Path)
+	if p, ok := s.photos[sk]; ok {
+		if _, has := s.photos[dk]; !has {
+			s.photos[dk] = p
+		}
+		delete(s.photos, sk)
+	}
+	delete(s.byPath, sk)
+	delete(s.items, src.ID)
+	s.aliases[src.ID] = dst
+}
+
+func (s *Store) remove(id string) {
+	it := s.items[id]
+	if it == nil {
+		return
+	}
+	delete(s.byPath, key(it.Path))
+	delete(s.photos, key(it.Path))
+	delete(s.items, id)
+	for _, k := range s.kits {
+		delete(k.Stock, id)
+	}
+}
+
+func underKey(k, pre string) bool { return k == pre || strings.HasPrefix(k, pre+SEP) }
+
+// movePhoto moves a photo when an item is renamed (keeps any photo already at the new name).
+func (s *Store) movePhoto(from, to string) {
+	if p, ok := s.photos[from]; ok && from != to {
+		if _, has := s.photos[to]; !has {
+			s.photos[to] = p
+		}
+		delete(s.photos, from)
+	}
+}
+
+func (s *Store) itemLabel(id string) string {
+	if it := s.items[id]; it != nil {
+		return label(it.Path)
+	}
+	return "(deleted item)"
+}
+
+func (s *Store) locName(loc string) string {
+	if loc == "" || loc == "center" {
+		return "center"
+	}
+	if k := s.kits[loc]; k != nil && (k.Event != "" || k.Name != "") {
+		if k.Event != "" {
+			return k.Event
+		}
+		return k.Name
+	}
+	return loc
+}
+
+func (s *Store) apply(o Op, t float64) (string, error) {
+	switch o.str("type") {
+	case "upsert":
+		p := o.path("path")
+		if len(p) == 0 {
+			return "", errors.New("empty path")
+		}
+		k := key(p)
+		id := s.resolve(o.str("id"))
+		if id == "" {
+			return "", errors.New("no id")
+		}
+		cur := s.items[id]
+		other, hasOther := s.byPath[k]
+		bc := o.str("barcode")
+		if cur != nil {
+			if hasOther && other != id {
+				s.merge(cur, other)
+				if bc != "" {
+					s.items[other].Barcode = bc
+				}
+			} else {
+				delete(s.byPath, key(cur.Path))
+				s.movePhoto(key(cur.Path), k)
+				cur.Path = p
+				s.byPath[k] = id
+				if o.has("barcode") {
+					cur.Barcode = bc
+				}
+			}
+		} else if hasOther {
+			s.aliases[id] = other
+			if bc != "" {
+				s.items[other].Barcode = bc
+			}
+		} else {
+			s.items[id] = &Item{ID: id, Path: p, Barcode: bc}
+			s.byPath[k] = id
+		}
+		return label(p), nil
+	case "delta", "set":
+		id := s.resolve(o.str("id"))
+		s.add(o.str("loc"), id, o.num("n"), o.str("type") == "set", t)
+		l := s.itemLabel(id)
+		if loc := o.str("loc"); loc != "" && loc != "center" {
+			l += "  @ " + s.locName(loc)
+		}
+		return l, nil
+	case "move":
+		id := s.resolve(o.str("id"))
+		if s.items[id] == nil {
+			return "(deleted item)", nil
+		}
+		n := o.num("n")
+		s.add(o.str("from"), id, -n, false, t)
+		s.add(o.str("to"), id, n, false, t)
+		return fmt.Sprintf("%s  (%s → %s)", s.itemLabel(id), s.locName(o.str("from")), s.locName(o.str("to"))), nil
+	case "kit_info":
+		loc := o.str("loc")
+		if loc == "" || loc == "center" {
+			return "", errors.New("bad loc")
+		}
+		k := s.kit(loc)
+		if o.has("name") {
+			k.Name = o.str("name")
+		}
+		if o.has("event") {
+			k.Event = o.str("event")
+		}
+		if v, ok := o["active"].(bool); ok {
+			k.Active = v
+		}
+		if o.has("started") {
+			k.Started = float64(o.num("started")) / 1000
+		}
+		k.Updated = t
+		if k.Active {
+			return "Event started: " + k.Event, nil
+		}
+		return "Event ended: " + k.Event, nil
+	case "delete":
+		id := s.resolve(o.str("id"))
+		l := s.itemLabel(id)
+		s.remove(id)
+		return l, nil
+	case "rename_prefix":
+		from, to := o.path("from"), o.path("to")
+		if len(from) == 0 || len(to) == 0 {
+			return "", errors.New("empty path")
+		}
+		ids := make([]string, 0)
+		for id, it := range s.items {
+			if startsWith(it.Path, from) {
+				ids = append(ids, id)
+			}
+		}
+		sort.Strings(ids)
+		for _, id := range ids {
+			it := s.items[id]
+			if it == nil {
+				continue
+			}
+			np := append(append([]string{}, to...), it.Path[len(from):]...)
+			nk := key(np)
+			if other, ok := s.byPath[nk]; ok && other != id {
+				s.merge(it, other)
+			} else {
+				delete(s.byPath, key(it.Path))
+				it.Path = np
+				s.byPath[nk] = id
+			}
+		}
+		fk, tk := key(from), key(to)
+		for pk, ph := range s.photos {
+			if underKey(pk, fk) {
+				nk := tk + pk[len(fk):]
+				if _, has := s.photos[nk]; !has {
+					s.photos[nk] = ph
+				}
+				delete(s.photos, pk)
+			}
+		}
+		return label(from) + " → " + label(to), nil
+	case "delete_prefix":
+		p := o.path("path")
+		if len(p) == 0 {
+			return "", errors.New("empty path")
+		}
+		for id, it := range s.items {
+			if startsWith(it.Path, p) {
+				s.remove(id)
+			}
+		}
+		for pk := range s.photos {
+			if underKey(pk, key(p)) {
+				delete(s.photos, pk)
+			}
+		}
+		return label(p), nil
+	case "photo":
+		p := o.path("path")
+		if len(p) == 0 {
+			return "", errors.New("empty path")
+		}
+		if ph := o.str("photo"); ph != "" {
+			s.photos[key(p)] = ph
+			return "Photo for " + label(p), nil
+		}
+		delete(s.photos, key(p))
+		return "Removed photo of " + label(p), nil
+	}
+	return "", fmt.Errorf("unknown change type %q", o.str("type"))
+}
+
+// ---------- persistence ----------
+// ops.jsonl is the full record of every change (the source of truth).
+// state.json is a quick-start copy; on startup any log lines after it are replayed.
+func (s *Store) logPath() string   { return filepath.Join(s.dir, "ops.jsonl") }
+func (s *Store) statePath() string { return filepath.Join(s.dir, "state.json") }
+
+func (s *Store) snapshot() Snapshot {
+	items := make([]*Item, 0, len(s.items))
+	for _, it := range s.items {
+		items = append(items, it)
+	}
+	return Snapshot{Items: items, Aliases: s.aliases, Kits: s.kits, Devices: s.devices, Photos: s.photos, Version: s.version, Applied: s.applied}
+}
+
+func (s *Store) load() error {
+	if err := os.MkdirAll(s.dir, 0o755); err != nil {
+		return err
+	}
+	if b, err := os.ReadFile(s.statePath()); err == nil {
+		var sn Snapshot
+		if json.Unmarshal(b, &sn) == nil {
+			for _, it := range sn.Items {
+				s.items[it.ID] = it
+				s.byPath[key(it.Path)] = it.ID
+			}
+			if sn.Aliases != nil {
+				s.aliases = sn.Aliases
+			}
+			if sn.Kits != nil {
+				s.kits = sn.Kits
+			}
+			if sn.Devices != nil {
+				s.devices = sn.Devices
+			}
+			if sn.Photos != nil {
+				s.photos = sn.Photos
+			}
+			s.version, s.applied = sn.Version, sn.Applied
+		}
+	}
+	f, err := os.Open(s.logPath())
+	if errors.Is(err, os.ErrNotExist) {
+		return nil
+	} else if err != nil {
+		return err
+	}
+	defer f.Close()
+	sc := bufio.NewScanner(f)
+	sc.Buffer(make([]byte, 1<<20), 16<<20)
+	n, replayed := 0, 0
+	for sc.Scan() {
+		var l LogLine
+		if json.Unmarshal(sc.Bytes(), &l) != nil {
+			continue
+		}
+		n++
+		s.seen[l.OpID] = true
+		s.history = append(s.history, l)
+		if n > s.applied { // not in the snapshot yet: apply it now
+			var o Op
+			if json.Unmarshal(l.Op, &o) == nil {
+				s.apply(o, l.Received)
+			}
+			replayed++
+		}
+	}
+	if len(s.history) > 3000 {
+		s.history = append([]LogLine{}, s.history[len(s.history)-3000:]...)
+	}
+	if replayed > 0 {
+		s.applied = n
+		s.version++
+		s.saveState()
+	}
+	return sc.Err()
+}
+
+func (s *Store) saveState() error {
+	b, err := json.Marshal(s.snapshot())
+	if err != nil {
+		return err
+	}
+	tmp := s.statePath() + ".tmp"
+	if err := os.WriteFile(tmp, b, 0o644); err != nil {
+		return err
+	}
+	return os.Rename(tmp, s.statePath())
+}
+
+func (s *Store) appendLog(lines []LogLine) error {
+	f, err := os.OpenFile(s.logPath(), os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o644)
+	if err != nil {
+		return err
+	}
+	w := bufio.NewWriter(f)
+	for _, l := range lines {
+		b, _ := json.Marshal(l)
+		w.Write(b)
+		w.WriteByte('\n')
+	}
+	if err := w.Flush(); err != nil {
+		f.Close()
+		return err
+	}
+	f.Sync()
+	return f.Close()
+}
+
+func copyFile(src, dst string) error {
+	in, err := os.Open(src)
+	if err != nil {
+		return err
+	}
+	defer in.Close()
+	out, err := os.Create(dst)
+	if err != nil {
+		return err
+	}
+	if _, err := io.Copy(out, in); err != nil {
+		out.Close()
+		return err
+	}
+	return out.Close()
+}
+
+func (s *Store) backupLoop() {
+	for {
+		s.mu.Lock()
+		day := time.Now().Format("2006-01-02")
+		bdir := filepath.Join(s.dir, "backups", day)
+		if _, err := os.Stat(bdir); errors.Is(err, os.ErrNotExist) {
+			os.MkdirAll(bdir, 0o755)
+			copyFile(s.statePath(), filepath.Join(bdir, "state.json"))
+			copyFile(s.logPath(), filepath.Join(bdir, "ops.jsonl"))
+			entries, _ := os.ReadDir(filepath.Join(s.dir, "backups"))
+			if len(entries) > 30 {
+				for _, e := range entries[:len(entries)-30] {
+					os.RemoveAll(filepath.Join(s.dir, "backups", e.Name()))
+				}
+			}
+		}
+		s.mu.Unlock()
+		time.Sleep(time.Hour)
+	}
+}
+
+// ---------- API ----------
+type SyncReq struct {
+	Device   string            `json:"device"`
+	DeviceID string            `json:"device_id"`
+	Ops      []json.RawMessage `json:"ops"`
+}
+
+func (s *Store) state() map[string]any {
+	sn := s.snapshot()
+	return map[string]any{"items": sn.Items, "aliases": sn.Aliases, "kits": sn.Kits, "devices": sn.Devices, "photos": sn.Photos,
+		"version": sn.Version, "server_time": now()}
+}
+
+func (s *Store) sync(req SyncReq) (map[string]any, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	t := now()
+	acked := []string{}
+	lines := []LogLine{}
+	if req.DeviceID != "" {
+		d := s.devices[req.DeviceID]
+		if d == nil {
+			d = &Device{}
+			s.devices[req.DeviceID] = d
+		}
+		if req.Device != "" {
+			d.Name = req.Device
+		}
+		d.LastSeen = t
+	}
+	for i, raw := range req.Ops {
+		if i >= 2000 {
+			break
+		}
+		var o Op
+		if json.Unmarshal(raw, &o) != nil {
+			continue
+		}
+		id := o.str("op_id")
+		if id == "" {
+			continue
+		}
+		if s.seen[id] {
+			acked = append(acked, id) // a retry of something already saved
+			continue
+		}
+		lbl, err := s.apply(o, t)
+		if err != nil {
+			lbl = "(skipped: " + err.Error() + ")"
+		}
+		ts, _ := o["ts"].(float64)
+		lines = append(lines, LogLine{OpID: id, Device: req.Device, DeviceID: req.DeviceID, Ts: ts / 1000, Received: t,
+			Type: o.str("type"), Label: lbl, Op: raw})
+		s.seen[id] = true
+		acked = append(acked, id)
+	}
+	if len(lines) > 0 {
+		if err := s.appendLog(lines); err != nil {
+			return nil, fmt.Errorf("could not save changes: %w", err)
+		}
+		s.applied += len(lines)
+		s.version++
+		s.history = append(s.history, lines...)
+		if len(s.history) > 4000 {
+			s.history = append([]LogLine{}, s.history[len(s.history)-3000:]...)
+		}
+	}
+	if len(lines) > 0 {
+		if err := s.saveState(); err != nil {
+			return nil, err
+		}
+	}
+	out := s.state()
+	out["acked"] = acked
+	return out, nil
+}
+
+func (s *Store) exportCSV(w io.Writer) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	list := make([]*Item, 0, len(s.items))
+	depth := 4
+	for _, it := range s.items {
+		list = append(list, it)
+		if len(it.Path) > depth {
+			depth = len(it.Path)
+		}
+	}
+	sort.Slice(list, func(i, j int) bool {
+		return strings.ToLower(label(list[i].Path)) < strings.ToLower(label(list[j].Path))
+	})
+	cw := csv.NewWriter(w)
+	head := []string{"category", "subcategory", "type", "size"}
+	for i := 5; i <= depth; i++ {
+		head = append(head, fmt.Sprintf("level%d", i))
+	}
+	cw.Write(append(head, "qty", "at_events", "barcode"))
+	for _, it := range list {
+		row := append([]string{}, it.Path...)
+		for len(row) < depth {
+			row = append(row, "")
+		}
+		away := 0
+		for _, k := range s.kits {
+			away += k.Stock[it.ID]
+		}
+		cw.Write(append(row, strconv.Itoa(it.Qty), strconv.Itoa(away), it.Barcode))
+	}
+	cw.Flush()
+}
+
+func lanIPs() []string {
+	var out []string
+	ifs, _ := net.Interfaces()
+	for _, in := range ifs {
+		if in.Flags&net.FlagUp == 0 || in.Flags&net.FlagLoopback != 0 {
+			continue
+		}
+		addrs, _ := in.Addrs()
+		for _, a := range addrs {
+			ipn, ok := a.(*net.IPNet)
+			if !ok || ipn.IP.To4() == nil {
+				continue
+			}
+			ip := ipn.IP.To4()
+			if ip[0] == 169 && ip[1] == 254 {
+				continue
+			}
+			out = append(out, ip.String())
+		}
+	}
+	sort.Slice(out, func(i, j int) bool { // home/office networks first
+		pi, pj := strings.HasPrefix(out[i], "192.168."), strings.HasPrefix(out[j], "192.168.")
+		if pi != pj {
+			return pi
+		}
+		return out[i] < out[j]
+	})
+	return out
+}
+
+func writeJSON(w http.ResponseWriter, code int, v any) {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(code)
+	json.NewEncoder(w).Encode(v)
+}
+
+func cors(h http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Access-Control-Allow-Origin", "*")
+		w.Header().Set("Access-Control-Allow-Methods", "GET, POST, OPTIONS")
+		w.Header().Set("Access-Control-Allow-Headers", "Content-Type")
+		w.Header().Set("Access-Control-Allow-Private-Network", "true")
+		w.Header().Set("Cache-Control", "no-cache")
+		if r.Method == http.MethodOptions {
+			w.WriteHeader(http.StatusNoContent)
+			return
+		}
+		h.ServeHTTP(w, r)
+	})
+}
+
+func openBrowser(url string) {
+	switch runtime.GOOS {
+	case "windows":
+		exec.Command("rundll32", "url.dll,FileProtocolHandler", url).Start()
+	case "darwin":
+		exec.Command("open", url).Start()
+	default:
+		exec.Command("xdg-open", url).Start()
+	}
+}
+
+func exeDir() string {
+	if p, err := os.Executable(); err == nil {
+		if rp, err := filepath.EvalSymlinks(p); err == nil {
+			p = rp
+		}
+		d := filepath.Dir(p)
+		if !strings.Contains(d, "go-build") { // not `go run`
+			return d
+		}
+	}
+	d, _ := os.Getwd()
+	return d
+}
+
+func fail(msg string) {
+	fmt.Println("\n  ERROR: " + msg)
+	fmt.Println("\n  Press Enter to close.")
+	bufio.NewReader(os.Stdin).ReadString('\n')
+	os.Exit(1)
+}
+
+func main() {
+	port := flag.Int("port", 8080, "port to listen on")
+	dataDir := flag.String("data", "", "folder for the inventory data (default: StockDeck-data next to the program)")
+	noBrowser := flag.Bool("no-browser", false, "don't open the laptop screen automatically")
+	flag.Parse()
+	if *dataDir == "" {
+		*dataDir = filepath.Join(exeDir(), "StockDeck-data")
+	}
+
+	st := newStore(*dataDir)
+	if err := st.load(); err != nil {
+		fail("could not read the inventory data in " + *dataDir + ": " + err.Error())
+	}
+	go st.backupLoop()
+
+	mux := http.NewServeMux()
+	mux.HandleFunc("/api/ping", func(w http.ResponseWriter, r *http.Request) { writeJSON(w, 200, map[string]any{"ok": true, "app": "stockdeck"}) })
+	mux.HandleFunc("/api/info", func(w http.ResponseWriter, r *http.Request) {
+		_, err := fs.Stat(apkFS, "apk/StockDeck.apk")
+		writeJSON(w, 200, map[string]any{"ips": lanIPs(), "port": *port, "apk": err == nil})
+	})
+	mux.HandleFunc("/api/state", func(w http.ResponseWriter, r *http.Request) {
+		st.mu.Lock()
+		defer st.mu.Unlock()
+		writeJSON(w, 200, st.state())
+	})
+	mux.HandleFunc("/api/sync", func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodPost {
+			writeJSON(w, 405, map[string]string{"error": "POST only"})
+			return
+		}
+		var req SyncReq
+		if err := json.NewDecoder(io.LimitReader(r.Body, 50<<20)).Decode(&req); err != nil {
+			writeJSON(w, 400, map[string]string{"error": err.Error()})
+			return
+		}
+		out, err := st.sync(req)
+		if err != nil {
+			writeJSON(w, 500, map[string]string{"error": err.Error()})
+			return
+		}
+		writeJSON(w, 200, out)
+	})
+	mux.HandleFunc("/api/history", func(w http.ResponseWriter, r *http.Request) {
+		limit, _ := strconv.Atoi(r.URL.Query().Get("limit"))
+		if limit <= 0 || limit > 3000 {
+			limit = 300
+		}
+		st.mu.Lock()
+		h := st.history
+		out := make([]LogLine, 0, limit)
+		for i := len(h) - 1; i >= 0 && len(out) < limit; i-- {
+			out = append(out, h[i])
+		}
+		st.mu.Unlock()
+		writeJSON(w, 200, out)
+	})
+	mux.HandleFunc("/api/export.csv", func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "text/csv; charset=utf-8")
+		w.Header().Set("Content-Disposition", `attachment; filename="inventory-`+time.Now().Format("2006-01-02")+`.csv"`)
+		st.exportCSV(w)
+	})
+	photoDir := filepath.Join(*dataDir, "photos")
+	os.MkdirAll(photoDir, 0o755)
+	validID := regexp.MustCompile(`^[A-Za-z0-9_-]{4,64}$`)
+	mux.HandleFunc("/api/photo", func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodPost {
+			writeJSON(w, 405, map[string]string{"error": "POST only"})
+			return
+		}
+		var req struct{ ID, Data string }
+		if err := json.NewDecoder(io.LimitReader(r.Body, 8<<20)).Decode(&req); err != nil || !validID.MatchString(req.ID) {
+			writeJSON(w, 400, map[string]string{"error": "bad photo"})
+			return
+		}
+		i := strings.Index(req.Data, ";base64,")
+		if !strings.HasPrefix(req.Data, "data:image/") || i < 0 {
+			writeJSON(w, 400, map[string]string{"error": "not an image"})
+			return
+		}
+		b, err := base64.StdEncoding.DecodeString(req.Data[i+8:])
+		if err != nil || len(b) < 100 {
+			writeJSON(w, 400, map[string]string{"error": "bad image data"})
+			return
+		}
+		if err := os.WriteFile(filepath.Join(photoDir, req.ID+".jpg"), b, 0o644); err != nil {
+			writeJSON(w, 500, map[string]string{"error": err.Error()})
+			return
+		}
+		writeJSON(w, 200, map[string]any{"ok": true})
+	})
+	mux.HandleFunc("/api/photo/", func(w http.ResponseWriter, r *http.Request) {
+		name := strings.TrimPrefix(r.URL.Path, "/api/photo/")
+		raw := strings.HasSuffix(name, ".jpg")
+		id := strings.TrimSuffix(name, ".jpg")
+		if !validID.MatchString(id) {
+			http.NotFound(w, r)
+			return
+		}
+		b, err := os.ReadFile(filepath.Join(photoDir, id+".jpg"))
+		if err != nil {
+			writeJSON(w, 404, map[string]string{"error": "no such photo"})
+			return
+		}
+		if raw {
+			w.Header().Set("Content-Type", "image/jpeg")
+			w.Header().Set("Cache-Control", "max-age=31536000, immutable")
+			w.Write(b)
+			return
+		}
+		writeJSON(w, 200, map[string]string{"data": "data:image/jpeg;base64," + base64.StdEncoding.EncodeToString(b)})
+	})
+	serveApk := func(w http.ResponseWriter, r *http.Request) {
+		b, err := apkFS.ReadFile("apk/StockDeck.apk")
+		if err != nil {
+			http.NotFound(w, r)
+			return
+		}
+		w.Header().Set("Content-Type", "application/vnd.android.package-archive")
+		w.Header().Set("Content-Disposition", `attachment; filename="StockDeck.apk"`)
+		w.Write(b)
+	}
+	mux.HandleFunc("/apk", serveApk)
+	mux.HandleFunc("/StockDeck.apk", serveApk)
+	sub, _ := fs.Sub(webFS, "web")
+	mux.Handle("/", http.FileServer(http.FS(sub)))
+
+	ln, err := net.Listen("tcp", fmt.Sprintf(":%d", *port))
+	if err != nil {
+		fail(fmt.Sprintf("port %d is busy. Is Stock Deck already open in another window?", *port))
+	}
+	ips := lanIPs()
+	fmt.Println("==============================================================")
+	fmt.Println("  STOCK DECK - center laptop is running")
+	fmt.Println("==============================================================")
+	fmt.Println("  Type this address into each tablet's Stock Deck app:")
+	if len(ips) == 0 {
+		fmt.Println("      (not connected to WiFi yet)")
+	}
+	for _, ip := range ips {
+		fmt.Printf("      %s\n", ip)
+	}
+	fmt.Println()
+	if len(ips) > 0 {
+		fmt.Printf("  Install the tablet app: on the tablet, open Chrome and go to\n      http://%s:%d/apk\n\n", ips[0], *port)
+	}
+	fmt.Printf("  Laptop screen: http://localhost:%d/?desk=1\n", *port)
+	fmt.Printf("  Data folder:   %s\n", *dataDir)
+	fmt.Println()
+	fmt.Println("  KEEP THIS WINDOW OPEN (you can minimize it).")
+	fmt.Println("  Closing it turns the server off; tablets keep working offline.")
+	fmt.Println("==============================================================")
+	if !*noBrowser {
+		go func() { time.Sleep(600 * time.Millisecond); openBrowser(fmt.Sprintf("http://localhost:%d/?desk=1", *port)) }()
+	}
+	if err := http.Serve(ln, cors(mux)); err != nil {
+		fail(err.Error())
+	}
+}

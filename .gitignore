@@ -1,0 +1,7 @@
+build/
+dist/
+server/web/
+server/apk/
+android/assets/
+*.jks
+StockDeck-data/

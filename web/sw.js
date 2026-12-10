@@ -1,0 +1,21 @@
+// Keeps the app itself on the tablet so it opens even with no WiFi.
+const CACHE = 'stockdeck-v3';
+const SHELL = ['./', 'index.html', 'core.js', 'ui.js', 'style.css', 'manifest.json', 'icon.svg', 'zxing.min.js'];
+
+self.addEventListener('install', e => {
+  e.waitUntil(caches.open(CACHE).then(c => c.addAll(SHELL)).then(() => self.skipWaiting()));
+});
+self.addEventListener('activate', e => {
+  e.waitUntil(caches.keys().then(ks => Promise.all(ks.filter(k => k !== CACHE).map(k => caches.delete(k)))).then(() => self.clients.claim()));
+});
+self.addEventListener('fetch', e => {
+  const url = new URL(e.request.url);
+  if (e.request.method !== 'GET' || url.pathname.startsWith('/api/')) return; // data always goes to the server
+  // Try the server first (so updates arrive), fall back to the saved copy after 2.5s or when offline.
+  const timeout = new Promise((_, rej) => setTimeout(() => rej(new Error('timeout')), 2500));
+  e.respondWith(
+    Promise.race([fetch(e.request), timeout])
+      .then(r => { if (r.ok) { const copy = r.clone(); caches.open(CACHE).then(c => c.put(e.request, copy)); } return r; })
+      .catch(() => caches.match(e.request, { ignoreSearch: true }).then(r => r || caches.match('index.html')))
+  );
+});
