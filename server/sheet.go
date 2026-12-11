@@ -103,7 +103,7 @@ func (s *Store) sheetPayload() map[string]any {
 	for i := 5; i <= depth; i++ {
 		head = append(head, fmt.Sprintf("level%d", i))
 	}
-	head = append(head, "qty", "at_events", "barcode")
+	head = append(head, "qty", "at_events", "barcode", "price", "location")
 	rows := [][]any{}
 	for _, it := range list {
 		row := make([]any, 0, depth+3)
@@ -117,7 +117,11 @@ func (s *Store) sheetPayload() map[string]any {
 		for _, k := range s.kits {
 			away += k.Stock[it.ID]
 		}
-		rows = append(rows, append(row, it.Qty, away, it.Barcode))
+		price := any("")
+		if p, ok := s.priceOf(it.Path); ok {
+			price = p
+		}
+		rows = append(rows, append(row, it.Qty, away, it.Barcode, price, s.locOf(it.Path)))
 	}
 	evRows := [][]any{}
 	for _, k := range s.kits {
@@ -155,11 +159,78 @@ func (s *Store) sheetPayload() map[string]any {
 		}
 		hist = append(hist, cellRow(time.Unix(int64(t), 0).Format("2006-01-02 15:04"), h.Device, h.Label, change))
 	}
+	now := float64(time.Now().Unix())
+	day := func(t float64) any {
+		if t == 0 {
+			return ""
+		}
+		return time.Unix(int64(t), 0).Format("2006-01-02")
+	}
+	orderRows := [][]any{}
+	for _, r := range s.orderMore(now) {
+		orderRows = append(orderRows, cellRow(r.Item, r.Loc, r.Have, r.Out30, r.PerWeek, r.DaysLeft))
+	}
+	top, slow, months := s.sales(now)
+	salesRows, slowRows, monthRows := [][]any{}, [][]any{}, [][]any{}
+	for _, r := range top {
+		salesRows = append(salesRows, cellRow(r.Item, r.Out7, r.Out30, r.OutAll, r.Money, r.Have, day(r.Last)))
+	}
+	for _, r := range slow {
+		slowRows = append(slowRows, cellRow(r.Item, r.Have, r.OutAll, day(r.Last)))
+	}
+	for _, m := range months {
+		monthRows = append(monthRows, cellRow(m.Month, m.Pieces, m.Money))
+	}
+	evRowsSum := [][]any{}
+	evTabs := []map[string]any{}
+	for _, e := range s.eventReports() {
+		evRowsSum = append(evRowsSum, cellRow(e.Date, e.Name, strings.Join(e.Tablets, ", "), e.Packed, e.Sold, e.Returned, e.Cash, e.Card, e.Total, e.Best, ""))
+		items := [][]any{}
+		for _, it := range e.Items {
+			price := any("no price")
+			if it.HasPrice {
+				price = it.Price
+			}
+			items = append(items, cellRow(it.Item, price, it.Packed, it.Sold, it.Returned, it.Cash, it.Card, it.Money))
+		}
+		evTabs = append(evTabs, map[string]any{
+			"id": e.ID, "date": e.Date, "title": "Event " + e.Date + " " + e.Name,
+			"summary": [][]any{{"Event", e.Name}, {"Date", e.Date}, {"Tablets", strings.Join(e.Tablets, ", ")}, {"Pieces packed", e.Packed}, {"Pieces sold", e.Sold}, {"Pieces brought back", e.Returned},
+				{"Cash", e.Cash}, {"Card", e.Card}, {"Total", e.Total}, {"Best seller", e.Best}, {"Busiest hour", e.BusyHour}, {"Notes", e.Notes}},
+			"header": []any{"item", "price", "packed", "sold", "brought back", "sold for cash", "sold by card", "money"},
+			"rows":   items,
+		})
+	}
+	txRows := [][]any{}
+	for _, tx := range s.transactions(2000) {
+		items, left, pieces := []string{}, []string{}, 0
+		for _, l := range tx.Lines {
+			items = append(items, fmt.Sprintf("%d × %s ($%.2f)", l.N, l.Name, l.Price))
+			left = append(left, fmt.Sprintf("%s: %d left", l.Name, l.Left))
+			pieces += l.N
+		}
+		given, change := any(""), any("")
+		if tx.Pay == "cash" {
+			given, change = tx.Given, tx.Change
+		}
+		proof := ""
+		if tx.Photo != "" {
+			proof = "Photo " + tx.Photo + " (saved on the laptop)"
+		}
+		txRows = append(txRows, cellRow(time.Unix(int64(tx.T), 0).Format("2006-01-02 15:04:05"), tx.Event, tx.Dev, strings.Join(items, "; "), pieces, tx.Total, tx.Pay, given, change, proof, strings.Join(left, "; "), tx.ID))
+	}
 	return map[string]any{
-		"updated":   time.Now().Format("Mon Jan 2 2006, 3:04 PM"),
-		"inventory": map[string]any{"header": head, "rows": rows},
-		"events":    map[string]any{"header": []any{"event", "tablet", "item", "with them", "last synced"}, "rows": evRows},
-		"history":   map[string]any{"header": []any{"when", "device", "item", "change"}, "rows": hist},
+		"transactions": map[string]any{"header": []any{"time", "where", "tablet", "bought", "pieces", "total", "paid by", "cash given", "change given back", "card proof", "left afterwards", "sale id"}, "rows": txRows},
+		"order":        map[string]any{"header": []any{"item", "location", "have now", "gone in last 30 days", "per week", "runs out in about (days)"}, "rows": orderRows},
+		"sales":        map[string]any{"header": []any{"item", "last 7 days", "last 30 days", "all time", "money all time", "in stock", "last sold"}, "rows": salesRows},
+		"slow":         map[string]any{"header": []any{"item", "in stock", "sold all time", "last sold"}, "rows": slowRows},
+		"months":       map[string]any{"header": []any{"month", "pieces", "money"}, "rows": monthRows},
+		"eventlist":    map[string]any{"header": []any{"date", "event", "tablets", "packed", "sold", "brought back", "cash", "card", "total", "best seller", "details"}, "rows": evRowsSum},
+		"eventTabs":    evTabs,
+		"updated":      time.Now().Format("Mon Jan 2 2006, 3:04 PM"),
+		"inventory":    map[string]any{"header": head, "rows": rows},
+		"events":       map[string]any{"header": []any{"event", "tablet", "item", "with them", "last synced"}, "rows": evRows},
+		"history":      map[string]any{"header": []any{"when", "device", "item", "change"}, "rows": hist},
 	}
 }
 

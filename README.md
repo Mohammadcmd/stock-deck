@@ -43,19 +43,52 @@ Nothing gets installed. All data (including photos) goes in a `StockDeck-data` f
 
 | I want to… | Laptop | Tablet |
 |---|---|---|
-| Add a new shipment | **Receive shipment**: type each size's count, then **Add to stock** | **Receive** on the left: tap a tile once per piece, then **Review and finish** |
-| Take stuff out (sold, given away, damaged) | **Take out** | **Take out** |
-| Count the shelf | **Count shelf** | **Count** |
+| Add a new shipment | **Receive shipment**: type each size's count, then **Add to stock** | **Receive**: tap a tile once per piece, then **Review and finish** |
+| Take stuff out (given away, damaged) | **Take out** | **Take out** |
+| Count the shelf | **Count shelf**, or **Locations → Count this spot** | **Count**, then scan a sticker and type how many |
+| Sell something | (sales happen on tablets) | **Sell** (at the center), or just tap items at an event |
 | Add something new | **Add** at the top of any folder | the **Add** tile in any folder |
 | Load a big list | **Import a list** (paste from Excel or Sheets) | **Menu → Import a list** |
-| Add a photo | click the photo box next to an item | open it, then tap the photo |
 
-**Sizes only where they belong.** When you make a category, Stock Deck asks whether things in it come in sizes. Clothes do: each design (like *Black logo tee*) gets S, M, L and so on. Board games, books and toys don't: each item has one count. Stock Deck guesses from the name, and you can change it under the folder's **Settings**.
+**Sizes only where they belong.** Clothes have sizes (each design gets S, M, L and so on). Board games, books and toys have one count each. Change this in a folder's **Settings**.
 
-**Photos:** take one picture per design or item. Every size of a shirt shows the same photo. Photos are saved on every tablet, so they show at events with no WiFi.
+**Prices.** Every item needs a price so the tablets charge the right amount. Set one price on a folder (all Shirts $15) or a design, and override any single item. Sizes never change the price. **Missing prices** on the laptop lists anything without one.
 
-**Template:** use **Blank template** (laptop sidebar, or **Menu** on a tablet) to download a CSV you can send to anyone. They fill in one row per item, and you bring it back with **Import a list**.
-Columns: `category, subcategory, item, size, qty, barcode`. For board games, books and toys, leave the size empty.
+**Locations.** Give a folder, design or item a spot like **3A**, to match your shelf signs. **Locations** shows what's in each spot, and **Count this spot** counts just that shelf.
+
+**Photos.** One per design or item. Every size of a shirt shows the same photo, and the photos are saved on every tablet for use offline.
+
+## 4. Stickers and the barcode scanner
+
+- Use **Avery 5160** sticker sheets (or any "5160-compatible" sheet): 30 per page, 1" × 2⅝", on a regular printer.
+- Each item and size has its own barcode, the same on every sticker for it. The sticker shows the barcode and a short title like *Black logo tee, M*. No price is printed.
+- When you receive stock, one sticker per piece is added to **Print stickers** automatically. Items that already have a maker's barcode (books with an ISBN, game boxes) are skipped. You can add extra stickers anytime.
+- Print at **100% / Actual size** (not "Fit to page"). If a sheet is partly used, set **Start at sticker number**.
+- **USB barcode scanner:** plug it in and scan. It works on any screen. In **Count**, scan one sticker, type how many there are, then scan the next item. In **Receive**, each scan adds one. While selling, each scan adds the item to the sale.
+
+## 5. Selling (checkout)
+
+At an event, or with **Sell** turned on at the center:
+1. Tap items (or scan them) to add them to the **Sale** panel, and change quantities there.
+2. Press **Checkout**, then choose how they're paying:
+   - **Cash:** type what they handed you. Stock Deck shows the change to give back.
+   - **Card:** a QR code for the Givebutter page appears. They scan it and pay on their phone. Then you **take a photo of their payment confirmation**. The sale can't be finished, and no other sale can start, until that photo is taken.
+3. Each checkout is saved as one transaction: time, items bought, total, cash or card, cash given and change, the confirmation photo, and how many of each item are left.
+
+The laptop shows them under **Transactions**. To change the card link, go to **Settings → Card payment link**.
+
+## 6. Events
+
+1. **Plan events on the laptop** under **Events** (name and date).
+2. **On the day,** on the tablet: **Event** → pick the event → tap each piece you put in the box → **Take these with me**.
+3. **At the event** you don't need WiFi. Tiles show what's with you, and items you didn't bring say *"None with you today."*
+4. **Back at the center:** the tablet syncs when it's on the WiFi. Tap **Back at center** to see what sold, then put the leftovers back.
+
+Each event's results (sold, cash, card, total, best seller, busiest hour, every item) are on the laptop under **Events** and in the Google Sheet.
+
+## 7. Tablet PIN
+
+On the laptop, go to **Settings → Set a tablet PIN**. The tablets then ask for it when Stock Deck opens and after 15 minutes without use. The laptop never asks. The PIN isn't stored in this repo.
 
 ## Where the data lives
 
@@ -67,20 +100,12 @@ Everything is saved **on the laptop itself**, in the `StockDeck-data` folder nex
 
 Nothing needs the internet. Each tablet also keeps its own full copy, so it works with no WiFi.
 
-## Google Sheet backup (optional, recommended)
+## Google Sheet backup and reports (recommended)
 
-On the laptop, click **Google Sheet backup** in the sidebar and follow the 4 steps there. You make a sheet, paste a small script, deploy it, and paste its address back into Stock Deck. After that the sheet updates by itself about 10 seconds after any change.
+On the laptop, click **Google Sheet backup** in the sidebar and follow the 4 steps there. The sheet gets these tabs: **Inventory**, **Transactions**, **Order more** (selling fast and will run out in about 2 weeks), **Sales**, **Not selling**, **Sales by month**, **Events** (every event and its totals), **At events**, **Recent changes**, and **one tab per event**. Each event's tab shows only on the event day and is hidden before and after, so nothing is lost. Use the sheet's **Stock Deck** menu to show them all. If you set up the script before, paste the new one and redeploy: **Deploy → Manage deployments → Edit → New version**. You make a sheet, paste a small script, deploy it, and paste its address back into Stock Deck. After that the sheet updates by itself about 10 seconds after any change.
 
 If the laptop ever breaks: open the sheet, go to **File → Download → CSV** on the *Inventory* tab, then **Import a list → Replace** on the new laptop.
 The script is also in this repo: `templates/google-sheet-backup.gs`.
-
-## 4. Events
-
-1. **Before leaving:** on the tablet, tap **Event**, type the event name, then **Start event & pack items**. Tap each size once for every piece you put in the box, then tap **Take these with me**.
-2. **At the event:** tiles show what's **with you**. Items you didn't bring say *"None with you today. 15 at the center"*. Turn on **Quick sell** and each tap on a tile sells one, with an Undo button.
-3. **Back at the center:** the tablet syncs as soon as it's on the WiFi. Tap **Back at center** to see what sold, then **put leftovers into center stock**.
-
-The laptop shows what each tablet took under **Tablets at events**.
 
 ---
 

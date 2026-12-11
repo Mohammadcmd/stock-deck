@@ -73,7 +73,9 @@ let drafts = new Set(load('inv.drafts', [])); // empty folders made on this devi
 let lastSync = load('inv.lastSync', 0);
 let basePhotos = load('inv.photos', {});
 let baseFolders = load('inv.folders', {});      // path key -> items in here have sizes (true/false)
-let folders = {};       // path key -> photo id (from the laptop)
+let folders = {};
+let baseExtra = load('inv.extra', { attrs: {}, events: {}, tags: {}, settings: {} }); // prices & locations, planned events, sticker queue, PIN
+let attrs = {}, events = {}, tagQ = {}, appSettings = {};       // path key -> photo id (from the laptop)
 let photoUploads = load('inv.photoUploads', []); // photo ids taken here, not yet sent
 let photoCache = {};                           // photo id -> image (data URL), kept in IndexedDB
 const photoFail = {};
@@ -96,7 +98,8 @@ const awayList = id => Object.values(kits).filter(k => k.stock[id]).map(k => `${
 
 // ---------- applying changes (must match apply in server/main.go) ----------
 function applyOp(S, op) {
-  const { st, pm, al, ks, ph, fo } = S;
+  const { st, pm, al, ks, ph, fo, at, ev, tg, se } = S;
+  const moveAt = (from, to) => { if (at[from] && from !== to) { const b = at[to] || {}; at[to] = { price: b.price != null ? b.price : at[from].price, loc: b.loc || at[from].loc }; delete at[from]; } };
   const movePh = (from, to) => { if (ph[from] && from !== to) { if (!ph[to]) ph[to] = ph[from]; delete ph[from]; } };
   const under = (k, pre) => k === pre || k.startsWith(pre + SEP);
   const R = id => { const seen = new Set(); while (al[id] && !seen.has(id)) { seen.add(id); id = al[id]; } return id; };
@@ -114,10 +117,11 @@ function applyOp(S, op) {
       const v = (k.stock[dst] || 0) + k.stock[src.id]; delete k.stock[src.id];
       if (v) k.stock[dst] = v; else delete k.stock[dst];
     }
-    movePh(key(src.path), key(st[dst].path));
+    movePh(key(src.path), key(st[dst].path)); moveAt(key(src.path), key(st[dst].path));
+    if (tg[src.id]) { tg[dst] = (tg[dst] || 0) + tg[src.id]; delete tg[src.id]; }
     pm.delete(key(src.path)); delete st[src.id]; al[src.id] = dst;
   };
-  const remove = id => { const it = st[id]; if (!it) return; pm.delete(key(it.path)); delete ph[key(it.path)]; delete st[id]; for (const k of Object.values(ks)) delete k.stock[id]; };
+  const remove = id => { const it = st[id]; if (!it) return; pm.delete(key(it.path)); delete ph[key(it.path)]; delete at[key(it.path)]; delete tg[id]; delete st[id]; for (const k of Object.values(ks)) delete k.stock[id]; };
   switch (op.type) {
     case 'upsert': {
       const path = cleanPath(op.path); if (!path.length) return;
@@ -125,7 +129,7 @@ function applyOp(S, op) {
       const bc = op.barcode == null ? '' : String(op.barcode);
       if (cur) {
         if (other && other !== id) { merge(cur, other); if (bc) st[other].barcode = bc; }
-        else { pm.delete(key(cur.path)); movePh(key(cur.path), k); cur.path = path; pm.set(k, id); if (op.barcode != null) cur.barcode = bc; }
+        else { pm.delete(key(cur.path)); movePh(key(cur.path), k); moveAt(key(cur.path), k); cur.path = path; pm.set(k, id); if (op.barcode != null) cur.barcode = bc; }
       } else if (other) { al[id] = other; if (bc) st[other].barcode = bc; }
       else { st[id] = { id, path, qty: 0, barcode: bc }; pm.set(k, id); }
       break;
@@ -136,7 +140,7 @@ function applyOp(S, op) {
     case 'kit_info': {
       if (!op.loc || op.loc === 'center') return;
       const k = kit(op.loc);
-      for (const f of ['name', 'event', 'active']) if (op[f] !== undefined) k[f] = op[f];
+      for (const f of ['name', 'event', 'active', 'eid']) if (op[f] !== undefined) k[f] = op[f];
       if (op.started !== undefined) k.started = op.started / 1000;
       break;
     }
@@ -151,6 +155,7 @@ function applyOp(S, op) {
       }
       const fk = key(from), tk = key(to);
       for (const pk of Object.keys(ph)) if (under(pk, fk)) { const nk = tk + pk.slice(fk.length); if (!ph[nk]) ph[nk] = ph[pk]; delete ph[pk]; }
+      for (const pk of Object.keys(at)) if (under(pk, fk)) moveAt(pk, tk + pk.slice(fk.length));
       for (const pk of Object.keys(fo)) if (under(pk, fk)) { const nk = tk + pk.slice(fk.length); if (!(nk in fo)) fo[nk] = fo[pk]; delete fo[pk]; }
       break;
     }
@@ -159,8 +164,29 @@ function applyOp(S, op) {
       for (const it of Object.values(st)) if (startsWith(it.path, pre)) remove(it.id);
       for (const pk of Object.keys(ph)) if (under(pk, key(pre))) delete ph[pk];
       for (const pk of Object.keys(fo)) if (under(pk, key(pre))) delete fo[pk];
+      for (const pk of Object.keys(at)) if (under(pk, key(pre))) delete at[pk];
       break;
     }
+    case 'attr': {
+      const p = cleanPath(op.path); if (!p.length) return;
+      const k = key(p), a = Object.assign({}, at[k] || {});
+      if ('price' in op) { if (typeof op.price === 'number' && op.price >= 0) a.price = Math.round(op.price * 100) / 100; else delete a.price; }
+      if ('loc' in op) { const l = String(op.loc || '').trim().toUpperCase().slice(0, 20); if (l) a.loc = l; else delete a.loc; }
+      if (a.price == null && !a.loc) delete at[k]; else at[k] = a;
+      break;
+    }
+    case 'event_def': {
+      if (!op.eid) return;
+      const e = Object.assign({ id: op.eid }, ev[op.eid] || {});
+      for (const f of ['name', 'date', 'notes', 'deleted']) if (op[f] !== undefined) e[f] = op[f];
+      ev[op.eid] = e; break;
+    }
+    case 'tags': {
+      const id = R(op.id); if (!st[id]) return;
+      const v = (tg[id] || 0) + (op.n || 0); if (v > 0) tg[id] = v; else delete tg[id]; break;
+    }
+    case 'setting': { if (op.key === 'pin_hash' || op.key === 'card_link') { if (op.value) se[op.key] = op.value; else delete se[op.key]; } break; }
+    case 'sale': { for (const l of op.lines || []) { const id = R(l.id); if (st[id] && l.n > 0) add(op.loc, id, -l.n, false); } break; }
     case 'folder': {
       const p = cleanPath(op.path); if (!p.length) return;
       if (typeof op.sizes === 'boolean') fo[key(p)] = op.sizes; else delete fo[key(p)];
@@ -175,11 +201,12 @@ function applyOp(S, op) {
 }
 
 function recompute() {
-  const S = { st: {}, pm: new Map(), al: Object.assign({}, serverAliases), ks: {}, ph: Object.assign({}, basePhotos), fo: Object.assign({}, baseFolders) };
+  const S = { st: {}, pm: new Map(), al: Object.assign({}, serverAliases), ks: {}, ph: Object.assign({}, basePhotos), fo: Object.assign({}, baseFolders),
+    at: JSON.parse(JSON.stringify(baseExtra.attrs || {})), ev: JSON.parse(JSON.stringify(baseExtra.events || {})), tg: Object.assign({}, baseExtra.tags || {}), se: Object.assign({}, baseExtra.settings || {}) };
   for (const it of Object.values(base)) { S.st[it.id] = { ...it, path: [...it.path] }; S.pm.set(key(it.path), it.id); }
   for (const [loc, k] of Object.entries(baseKits)) S.ks[loc] = { ...k, stock: { ...(k.stock || {}) } };
   for (const op of pending) applyOp(S, op);
-  items = S.st; byPath = S.pm; kits = S.ks; photos = S.ph; folders = S.fo;
+  items = S.st; byPath = S.pm; kits = S.ks; photos = S.ph; folders = S.fo; attrs = S.at; events = S.ev; tagQ = S.tg; appSettings = S.se;
 }
 
 function push(op) { op.op_id = uid(); op.ts = Date.now(); pending.push(op); }
@@ -196,16 +223,16 @@ function addDelta(id, n) {
   const loc = here();
   const lastOp = pending[pending.length - 1];
   if (lastOp && !lastOp.locked && lastOp.type === 'delta' && lastOp.id === id && lastOp.loc === loc) lastOp.n += n; // combine fast taps
-  else push({ type: 'delta', id, n, loc });
+  else push({ type: 'delta', id, n, loc, eid: atEvent() ? event.eid : undefined, fix: atEvent() ? true : undefined });
   logEvent(id, n);
   commit();
 }
 function setQty(id, n) {
   const it = items[id]; if (!it) return;
   logEvent(id, n - hereQty(it));
-  push({ type: 'set', id, n, loc: here() }); commit();
+  push({ type: 'set', id, n, loc: here(), eid: atEvent() ? event.eid : undefined }); commit();
 }
-function packFromCenter(id, n) { push({ type: 'move', id, n, from: 'center', to: MY_KIT }); commit(); }
+function packFromCenter(id, n) { push({ type: 'move', id, n, from: 'center', to: MY_KIT, eid: event && event.eid }); commit(); }
 
 // ---------- sync with the center laptop ----------
 async function sync() {
@@ -227,6 +254,7 @@ async function sync() {
     if (changed) {
       base = {}; for (const it of j.items || []) base[it.id] = it;
       baseKits = j.kits || {}; serverAliases = j.aliases || {}; serverVersion = j.version; basePhotos = j.photos || {}; save('inv.photos', basePhotos); baseFolders = j.folders || {}; save('inv.folders', baseFolders);
+      baseExtra = { attrs: j.attrs || {}, events: j.events || {}, tags: j.tags || {}, settings: j.settings || {} }; save('inv.extra', baseExtra);
       save('inv.base', base); save('inv.kits', baseKits); save('inv.aliases', serverAliases); save('inv.version', serverVersion);
     }
     persist();
@@ -314,6 +342,49 @@ function photoSrc(id) {
 }
 // The photo for a shirt goes on the design, so every size shows it.
 const photoTarget = it => (it.path.length > 1 && isSize(last(it.path))) ? it.path.slice(0, -1) : it.path;
+
+// ---------- prices, locations, stickers ----------
+// A price or location set on a folder or design applies to everything inside it, unless an item has its own.
+function priceOf(path) { for (let i = path.length; i > 0; i--) { const a = attrs[key(path.slice(0, i))]; if (a && a.price != null) return a.price; } return null; }
+function ownPrice(path) { const a = attrs[key(path)]; return a && a.price != null ? a.price : null; }
+function locOf(path) { for (let i = path.length; i > 0; i--) { const a = attrs[key(path.slice(0, i))]; if (a && a.loc) return a.loc; } return ''; }
+const money = n => n == null ? '' : '$' + (Math.round(n * 100) / 100).toFixed(2).replace(/\.00$/, '');
+// Stock Deck's own sticker codes start with SD. Books and games can keep the barcode already on the box.
+const isOurCode = c => /^SD[0-9A-Z]{6}$/.test(c || '');
+function newCode() {
+  const used = new Set(Object.values(items).map(i => i.barcode));
+  let c; do { c = 'SD' + Array.from({ length: 6 }, () => '0123456789ABCDEFGHJKLMNPQRSTUVWXYZ'[Math.floor(Math.random() * 34)]).join(''); } while (used.has(c));
+  return c;
+}
+// Give an item a sticker code if it has no barcode, and put stickers in the print queue.
+function queueTags(id, n) {
+  const it = items[id]; if (!it || n <= 0) return;
+  if (it.barcode && !isOurCode(it.barcode)) return; // has a maker's barcode (book ISBN, game box)
+  if (!it.barcode) { const code = newCode(); push({ type: 'upsert', id, path: it.path, barcode: code }); it.barcode = code; }
+  push({ type: 'tags', id, n });
+}
+// Small SHA-256 so the PIN check works on any tablet without the browser crypto API.
+function sha256(ascii) {
+  const r = (v, a) => (v >>> a) | (v << (32 - a)); const maxWord = Math.pow(2, 32); let result = '';
+  const words = [], asciiBitLength = ascii.length * 8; let hash = [], k = [], primeCounter = 0; const isComposite = {};
+  for (let candidate = 2; primeCounter < 64; candidate++) { if (!isComposite[candidate]) { for (let i = 0; i < 313; i += candidate) isComposite[i] = candidate; hash[primeCounter] = (Math.pow(candidate, .5) * maxWord) | 0; k[primeCounter++] = (Math.pow(candidate, 1 / 3) * maxWord) | 0; } }
+  hash = hash.slice(0, 8); ascii += '\x80'; while (ascii.length % 64 - 56) ascii += '\x00';
+  for (let i = 0; i < ascii.length; i++) { const j = ascii.charCodeAt(i); words[i >> 2] |= j << ((3 - i) % 4) * 8; }
+  words[words.length] = ((asciiBitLength / maxWord) | 0); words[words.length] = (asciiBitLength);
+  for (let j = 0; j < words.length;) {
+    const w = words.slice(j, j += 16), oldHash = hash; hash = hash.slice(0, 8);
+    for (let i = 0; i < 64; i++) {
+      const w15 = w[i - 15], w2 = w[i - 2], a = hash[0], e = hash[4];
+      const temp1 = hash[7] + (r(e, 6) ^ r(e, 11) ^ r(e, 25)) + ((e & hash[5]) ^ ((~e) & hash[6])) + k[i] + (w[i] = (i < 16) ? w[i] : (w[i - 16] + (r(w15, 7) ^ r(w15, 18) ^ (w15 >>> 3)) + w[i - 7] + (r(w2, 17) ^ r(w2, 19) ^ (w2 >>> 10))) | 0);
+      const temp2 = (r(a, 2) ^ r(a, 13) ^ r(a, 22)) + ((a & hash[1]) ^ (a & hash[2]) ^ (hash[1] & hash[2]));
+      hash = [(temp1 + temp2) | 0].concat(hash); hash[4] = (hash[4] + temp1) | 0;
+    }
+    for (let i = 0; i < 8; i++) hash[i] = (hash[i] + oldHash[i]) | 0;
+  }
+  for (let i = 0; i < 8; i++) for (let j = 3; j + 1; j--) { const b = (hash[i] >> (j * 8)) & 255; result += ((b < 16) ? 0 : '') + b.toString(16); }
+  return result;
+}
+const pinHash = pin => sha256('stockdeck-pin:' + pin);
 
 // ---------- sizes: clothes have sizes, books / toys / games don't ----------
 const SIZED_WORDS = /cloth|shirt|tee|polo|sweat|hood|jacket|coat|pant|jean|short|sock|hat|cap|dress|skirt|jersey|uniform|apparel|wear|shoe|sneaker/i;

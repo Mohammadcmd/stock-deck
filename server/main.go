@@ -53,6 +53,7 @@ type Kit struct {
 	Active  bool           `json:"active"`
 	Started float64        `json:"started"`
 	Updated float64        `json:"updated"`
+	EID     string         `json:"eid,omitempty"`
 	Stock   map[string]int `json:"stock"`
 }
 
@@ -62,14 +63,18 @@ type Device struct {
 }
 
 type Snapshot struct {
-	Items   []*Item            `json:"items"`
-	Aliases map[string]string  `json:"aliases"`
-	Kits    map[string]*Kit    `json:"kits"`
-	Devices map[string]*Device `json:"devices"`
-	Photos  map[string]string  `json:"photos"`
-	Folders map[string]bool    `json:"folders"`
-	Version int                `json:"version"`
-	Applied int                `json:"applied"` // number of log lines included
+	Items    []*Item              `json:"items"`
+	Aliases  map[string]string    `json:"aliases"`
+	Kits     map[string]*Kit      `json:"kits"`
+	Devices  map[string]*Device   `json:"devices"`
+	Photos   map[string]string    `json:"photos"`
+	Folders  map[string]bool      `json:"folders"`
+	Attrs    map[string]*Attr     `json:"attrs"`
+	Events   map[string]*EventDef `json:"events"`
+	Tags     map[string]int       `json:"tags"`
+	Settings map[string]string    `json:"settings"`
+	Version  int                  `json:"version"`
+	Applied  int                  `json:"applied"` // number of log lines included
 }
 
 type LogLine struct {
@@ -84,24 +89,30 @@ type LogLine struct {
 }
 
 type Store struct {
-	mu      sync.Mutex
-	dir     string
-	items   map[string]*Item
-	byPath  map[string]string
-	aliases map[string]string
-	kits    map[string]*Kit
-	devices map[string]*Device
-	photos  map[string]string // path key -> photo id
-	folders map[string]bool   // path key -> "items in here come in sizes"
-	version int
-	applied int
-	seen    map[string]bool
-	history []LogLine
+	mu       sync.Mutex
+	dir      string
+	items    map[string]*Item
+	byPath   map[string]string
+	aliases  map[string]string
+	kits     map[string]*Kit
+	devices  map[string]*Device
+	photos   map[string]string // path key -> photo id
+	folders  map[string]bool   // path key -> "items in here come in sizes"
+	attrs    map[string]*Attr
+	events   map[string]*EventDef
+	tags     map[string]int
+	settings map[string]string
+	an       []AnRec
+	txs      []Tx
+	version  int
+	applied  int
+	seen     map[string]bool
+	history  []LogLine
 }
 
 func newStore(dir string) *Store {
 	return &Store{dir: dir, items: map[string]*Item{}, byPath: map[string]string{}, aliases: map[string]string{},
-		kits: map[string]*Kit{}, devices: map[string]*Device{}, photos: map[string]string{}, folders: map[string]bool{}, seen: map[string]bool{}}
+		kits: map[string]*Kit{}, devices: map[string]*Device{}, photos: map[string]string{}, folders: map[string]bool{}, attrs: map[string]*Attr{}, events: map[string]*EventDef{}, tags: map[string]int{}, settings: map[string]string{}, seen: map[string]bool{}}
 }
 
 func key(p []string) string   { return strings.Join(p, SEP) }
@@ -235,6 +246,7 @@ func (s *Store) merge(src *Item, dst string) {
 		}
 	}
 	sk, dk := key(src.Path), key(d.Path)
+	s.mergeExtra(sk, dk, src.ID, dst)
 	if p, ok := s.photos[sk]; ok {
 		if _, has := s.photos[dk]; !has {
 			s.photos[dk] = p
@@ -253,6 +265,7 @@ func (s *Store) remove(id string) {
 	}
 	delete(s.byPath, key(it.Path))
 	delete(s.photos, key(it.Path))
+	s.removeExtra(key(it.Path), id)
 	delete(s.items, id)
 	for _, k := range s.kits {
 		delete(k.Stock, id)
@@ -315,6 +328,7 @@ func (s *Store) apply(o Op, t float64) (string, error) {
 			} else {
 				delete(s.byPath, key(cur.Path))
 				s.movePhoto(key(cur.Path), k)
+				s.moveKey(key(cur.Path), k)
 				cur.Path = p
 				s.byPath[k] = id
 				if o.has("barcode") {
@@ -363,6 +377,9 @@ func (s *Store) apply(o Op, t float64) (string, error) {
 		if v, ok := o["active"].(bool); ok {
 			k.Active = v
 		}
+		if o.has("eid") {
+			k.EID = o.str("eid")
+		}
 		if o.has("started") {
 			k.Started = float64(o.num("started")) / 1000
 		}
@@ -404,6 +421,7 @@ func (s *Store) apply(o Op, t float64) (string, error) {
 			}
 		}
 		fk, tk := key(from), key(to)
+		s.renameExtra(fk, tk)
 		for pk, ph := range s.photos {
 			if underKey(pk, fk) {
 				nk := tk + pk[len(fk):]
@@ -443,6 +461,7 @@ func (s *Store) apply(o Op, t float64) (string, error) {
 				delete(s.folders, pk)
 			}
 		}
+		s.deletePrefixExtra(key(p))
 		return label(p), nil
 	case "folder":
 		p := o.path("path")
@@ -470,7 +489,7 @@ func (s *Store) apply(o Op, t float64) (string, error) {
 		delete(s.photos, key(p))
 		return "Removed photo of " + label(p), nil
 	}
-	return "", fmt.Errorf("unknown change type %q", o.str("type"))
+	return s.applyExtra(o, t)
 }
 
 // ---------- persistence ----------
@@ -484,7 +503,7 @@ func (s *Store) snapshot() Snapshot {
 	for _, it := range s.items {
 		items = append(items, it)
 	}
-	return Snapshot{Items: items, Aliases: s.aliases, Kits: s.kits, Devices: s.devices, Photos: s.photos, Folders: s.folders, Version: s.version, Applied: s.applied}
+	return Snapshot{Items: items, Aliases: s.aliases, Kits: s.kits, Devices: s.devices, Photos: s.photos, Folders: s.folders, Attrs: s.attrs, Events: s.events, Tags: s.tags, Settings: s.settings, Version: s.version, Applied: s.applied}
 }
 
 func (s *Store) load() error {
@@ -513,6 +532,8 @@ func (s *Store) load() error {
 			if sn.Folders != nil {
 				s.folders = sn.Folders
 			}
+			s.attrs, s.events, s.tags, s.settings = sn.Attrs, sn.Events, sn.Tags, sn.Settings
+			s.initExtra()
 			s.version, s.applied = sn.Version, sn.Applied
 		}
 	}
@@ -533,6 +554,7 @@ func (s *Store) load() error {
 		}
 		n++
 		s.seen[l.OpID] = true
+		s.record(l.Op, l.Received, l.Device)
 		s.history = append(s.history, l)
 		if n > s.applied { // not in the snapshot yet: apply it now
 			var o Op
@@ -631,7 +653,7 @@ type SyncReq struct {
 
 func (s *Store) state() map[string]any {
 	sn := s.snapshot()
-	return map[string]any{"items": sn.Items, "aliases": sn.Aliases, "kits": sn.Kits, "devices": sn.Devices, "photos": sn.Photos, "folders": sn.Folders,
+	return map[string]any{"items": sn.Items, "aliases": sn.Aliases, "kits": sn.Kits, "devices": sn.Devices, "photos": sn.Photos, "folders": sn.Folders, "attrs": sn.Attrs, "events": sn.Events, "tags": sn.Tags, "settings": sn.Settings,
 		"version": sn.Version, "server_time": now()}
 }
 
@@ -676,6 +698,7 @@ func (s *Store) sync(req SyncReq) (map[string]any, error) {
 		lines = append(lines, LogLine{OpID: id, Device: req.Device, DeviceID: req.DeviceID, Ts: ts / 1000, Received: t,
 			Type: o.str("type"), Label: lbl, Op: raw})
 		s.seen[id] = true
+		s.record(raw, t, req.Device)
 		acked = append(acked, id)
 	}
 	if len(lines) > 0 {
@@ -908,6 +931,12 @@ func main() {
 			writeJSON(w, 500, map[string]string{"error": err.Error()})
 			return
 		}
+		writeJSON(w, 200, out)
+	})
+	mux.HandleFunc("/api/report", func(w http.ResponseWriter, r *http.Request) {
+		st.mu.Lock()
+		out := st.report()
+		st.mu.Unlock()
 		writeJSON(w, 200, out)
 	})
 	mux.HandleFunc("/api/history", func(w http.ResponseWriter, r *http.Request) {

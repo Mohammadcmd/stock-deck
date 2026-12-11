@@ -11,6 +11,8 @@ import android.net.NetworkRequest;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
+import android.print.PrintAttributes;
+import android.print.PrintManager;
 import android.webkit.JavascriptInterface;
 import android.webkit.PermissionRequest;
 import android.webkit.ValueCallback;
@@ -40,6 +42,7 @@ public class MainActivity extends Activity {
     private WebView web;
     private PermissionRequest pendingPermission;
     private ValueCallback<Uri[]> pendingFile;
+    private final java.util.ArrayList<WebView> printViews = new java.util.ArrayList<WebView>();
 
     @Override
     protected void onCreate(Bundle state) {
@@ -258,6 +261,28 @@ public class MainActivity extends Activity {
         }
 
         @JavascriptInterface
-        public String version() { return "1.0"; }
+        public String version() { return "1.1"; }
+
+        /** Print a page (sticker sheets) with Android's printing, which works with most WiFi printers. */
+        @JavascriptInterface
+        public void printHtml(final String html, final String name) {
+            runOnUiThread(new Runnable() {
+                public void run() {
+                    final WebView pv = new WebView(MainActivity.this);
+                    pv.setWebViewClient(new WebViewClient() {
+                        @Override
+                        public void onPageFinished(WebView view, String url) {
+                            PrintManager pm = (PrintManager) getSystemService(Context.PRINT_SERVICE);
+                            PrintAttributes attrs = new PrintAttributes.Builder()
+                                    .setMediaSize(PrintAttributes.MediaSize.NA_LETTER)
+                                    .setMinMargins(PrintAttributes.Margins.NO_MARGINS).build();
+                            pm.print(name, view.createPrintDocumentAdapter(name), attrs);
+                        }
+                    });
+                    pv.loadDataWithBaseURL(null, html, "text/html", "utf-8", null);
+                    printViews.add(pv); // keep it alive until printing is done
+                }
+            });
+        }
     }
 }

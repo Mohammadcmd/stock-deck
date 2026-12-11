@@ -48,9 +48,10 @@ function artInner(path, folder) {
   if (src) return `<img src="${src}" alt="" loading="lazy" draggable="false">`;
   return `<span class="ph" style="--h:${hue(path.slice(0, 2).join('/'))}">${esc((last(path) || '?').slice(0, 1).toUpperCase())}</span>`;
 }
-function card({ cls = '', attrs = '', path, folder, title, sub, tag, tagCls = '', big }) {
-  return `<button class="card ${cls}" ${attrs}>
-    <span class="art">${artInner(path, folder)}</span>
+function card({ cls = '', attrs: at = '', path, folder, title, sub, tag, tagCls = '', big }) {
+  const spot = locOf(path);
+  return `<button class="card ${cls}" ${at}>
+    <span class="art">${artInner(path, folder)}${spot && (!folder || (attrs[key(path)] || {}).loc) ? `<span class="spot">${esc(spot)}</span>` : ''}</span>
     ${tag != null ? `<span class="tag ${tagCls}"><b>${tag}</b></span>` : ''}
     <span class="label">${big ? `<span class="t big">${esc(big)}</span>` : `<span class="t">${esc(title)}</span>`}${sub ? `<span class="s">${sub}</span>` : ''}</span>
   </button>`;
@@ -75,7 +76,8 @@ function leafCard(it, showPath) {
   if (atEvent()) {
     const mine = kitQty(MY_KIT, it.id);
     if (!mine) return card({ ...base, cls: `item none ${size ? 'size' : ''}`, tag: '0', tagCls: 'gone', sub: `None with you today. ${it.qty} at the center` });
-    return card({ ...base, cls: `item ${size ? 'size' : ''}`, tag: mine, tagCls: stockClass(mine), sub: `${it.qty} at the center` });
+    const pr = priceOf(it.path);
+    return card({ ...base, cls: `item ${size ? 'size' : ''}`, tag: mine, tagCls: stockClass(mine), sub: `${pr != null ? `<b>${money(pr)}</b>. ` : '<b>No price.</b> '}${it.qty} at the center` });
   }
   const away = awayQty(it.id);
   return card({ ...base, cls: `item ${size ? 'size' : ''}`, tag: it.qty, tagCls: stockClass(it.qty),
@@ -92,8 +94,10 @@ function addWhat() {
 function render() {
   pruneDrafts();
   renderSide(); renderTop(); renderSync(); renderSessBar();
+  if (typeof renderCart === 'function') renderCart();
   const g = $('#grid');
   if (query.trim()) { g.className = 'searchview'; g.innerHTML = renderSearch(); return; }
+  if (typeof PAGES !== 'undefined' && PAGES[view]) { g.className = 'pageview'; PAGES[view](g); return; }
   if (view === 'grid') { g.className = 'matrixview'; renderMatrix(g); return; }
   g.className = DESK ? 'deskview' : 'deckview';
   g.innerHTML = DESK ? renderDesk() : renderDeck();
@@ -117,6 +121,7 @@ function hero(path) {
       <div class="hero-btns">
         ${atEvent() || sess ? '' : `<button class="hbtn" data-act="typeHere">${ic('type')}Type numbers</button>`}
         ${photos[key(path)] ? `<button class="hbtn" data-act="photoHere">${ic('camera')}Change photo</button>` : ''}
+        ${atEvent() ? '' : `<button class="hbtn" data-act="priceHere">${ic('sell')}${ownPrice(path) != null ? money(ownPrice(path)) : priceOf(path) != null ? money(priceOf(path)) : 'Set price'}</button><button class="hbtn" data-act="locHere">${ic('grid')}${locOf(path) ? 'Spot ' + esc(locOf(path)) : 'Set spot'}</button>`}
         <button class="hbtn" data-act="folderMenu">${ic('more')}${design ? 'Design settings' : 'Folder settings'}</button></div></div></section>`;
 }
 function renderDeck() {
@@ -148,7 +153,7 @@ function dcard(path, leaves, isSingle) {
     <button class="dimg ${src ? 'hasimg' : ''}" data-act="photoFor" data-p="${encP(ppath)}" title="Add or change the photo">${src ? `<img src="${src}" alt="">` : `${ic('camera')}<span>Add photo</span>`}</button>
     <div class="dbody">
       ${isSingle ? `<div class="dname">${esc(last(path))}</div>` : `<button class="dname link" data-nav="${encP(path)}">${esc(last(path))}</button>`}
-      ${isSingle && leaves[0].barcode ? `<div class="dpath">Barcode ${esc(leaves[0].barcode)}</div>` : ''}
+      <div class="dmeta"><button class="metabtn ${priceOf(ppath) == null ? 'missing' : ''}" data-act="priceFor" data-p="${encP(ppath)}">${priceOf(ppath) != null ? money(priceOf(ppath)) : 'No price'}</button><button class="metabtn" data-act="locFor" data-p="${encP(ppath)}">${locOf(ppath) ? 'Spot ' + esc(locOf(ppath)) : 'No spot'}</button>${isSingle && leaves[0].barcode ? `<span class="muted small">Barcode ${esc(leaves[0].barcode)}</span>` : ''}</div>
       <div class="chips">${sorted.map(it => `<button class="sz ${stockClass(it.qty)}" data-item="${it.id}" title="${esc(it.path.join(' / '))}">${isSingle ? '' : `<b>${esc(last(it.path))}</b>`}<span>${it.qty}</span>${awayQty(it.id) ? `<i title="out at events">+${awayQty(it.id)}</i>` : ''}</button>`).join('')}</div>
     </div>
     <div class="dtotal"><b>${total}</b><small>${isSingle ? 'in stock' : 'in stock, all sizes'}${away ? `<br>${away} out at events` : ''}</small></div></div>`;
@@ -187,17 +192,27 @@ function renderSide() {
     const g = view === 'grid';
     const out = Object.values(kits).filter(k => k.active || Object.keys(k.stock).length).length;
     const low = Object.values(items).filter(i => i.qty <= settings.low).length;
+    const tags = Object.values(tagQ).reduce((a, b) => a + b, 0);
+    const noPrice = new Set(Object.values(items).filter(i => priceOf(i.path) == null).map(i => key(photoTarget(i)))).size;
+    const today = typeof eventList === 'function' ? eventList().filter(e => e.date === todayStr()).length : 0;
     s.innerHTML = `<div class="logo"><span class="logo-tag"></span>Stock Deck</div>
-      ${nb('inventory', 'grid', 'Inventory', !g)}
-      ${nb('gReceive', 'receive', 'Receive shipment', g && gridMode === 'receive')}
-      ${nb('gRemove', 'remove', 'Take out', g && gridMode === 'remove')}
+      ${nb('inventory', 'grid', 'Inventory', !g && !(typeof PAGES !== 'undefined' && PAGES[view]))}
+      ${nb('gReceive', 'receive', 'Receive shipment', g && gridMode === 'receive' && !gridLoc)}
+      ${nb('gRemove', 'remove', 'Take out', g && gridMode === 'remove' && !gridLoc)}
       ${nb('gCount', 'count', 'Count shelf', g && gridMode === 'count')}
+      ${nb('pTags', 'scan', 'Print stickers', view === 'tags', tags ? `<em>${tags}</em>` : '')}
+      ${nb('pEvents', 'event', 'Events', view === 'events', today ? '<em>today</em>' : '')}
+      ${nb('pLocs', 'home', 'Locations', view === 'locs')}
+      <div class="navsec">Keep an eye on</div>
+      ${nb('pOrder', 'warn', 'Order more', view === 'order')}
+      ${nb('pSales', 'history', 'Sales', view === 'sales')}
+      ${nb('pTx', 'sell', 'Transactions', view === 'tx')}
+      ${nb('low', 'list', 'Running low', false, low ? `<em>${low}</em>` : '')}
+      ${nb('pPrices', 'sell', 'Missing prices', view === 'prices', noPrice ? `<em>${noPrice}</em>` : '')}
+      ${nb('events', 'pack', 'Tablets at events', false, out ? `<em>${out}</em>` : '')}
       <div class="navsec">Lists and backups</div>
       ${nb('import', 'file', 'Import a list')}${nb('export', 'download', 'Export to CSV')}${nb('template', 'list', 'Blank template')}
       ${nb('sheetSetup', 'sheet', 'Google Sheet backup')}
-      <div class="navsec">Keep an eye on</div>
-      ${nb('events', 'event', 'Tablets at events', false, out ? `<em>${out}</em>` : '')}
-      ${nb('low', 'warn', 'Running low', false, low ? `<em>${low}</em>` : '')}
       ${nb('history', 'history', 'History')}${nb('menu', 'gear', 'Settings')}
       ${top.length ? `<div class="navsec">Categories</div>${top.map(c => `<button class="nav cat" data-nav="${encP([c.name])}"><span>${esc(c.name)}</span></button>`).join('')}` : ''}
       <div class="sidefoot">${deskInfo && deskInfo.ips && deskInfo.ips[0] ? `Tablets connect to<b>${esc(deskInfo.ips[0])}</b>` : ''}</div>`;
@@ -205,12 +220,12 @@ function renderSide() {
   }
   const rb = (act, icon, label, on, extra = '') => `<button class="rail ${on ? 'on' : ''} ${extra}" data-act="${act}">${ic(icon)}<small>${label}</small></button>`;
   const k = sess && sess.kind;
-  let html = rb('home', 'home', 'Home', !nav.length && !k && view !== 'grid');
+  let html = rb('home', 'home', 'Home', !nav.length && !k && view === 'browse');
   if (atEvent()) {
-    html += rb('quickSell', 'sell', 'Quick sell', quickSell && !k) + rb('pack', 'pack', 'Pack', k === 'pack') + rb('scan', 'scan', 'Scan') +
+    html += rb('pack', 'pack', 'Pack', k === 'pack') + rb('scan', 'scan', 'Scan') +
       `<span class="railgap"></span>` + rb('eventEnd', 'back', 'Back at center', false, 'ev') + rb('menu', 'menu', 'Menu');
   } else {
-    html += rb('receive', 'receive', 'Receive', k === 'receive') + rb('remove', 'remove', 'Take out', k === 'remove') + rb('count', 'count', 'Count', k === 'count') +
+    html += rb('sell', 'sell', 'Sell', typeof centerSell !== 'undefined' && centerSell && !k) + rb('receive', 'receive', 'Receive', k === 'receive') + rb('remove', 'remove', 'Take out', k === 'remove') + rb('count', 'count', 'Count', k === 'count') +
       rb('type', 'type', 'Type', view === 'grid') + rb('scan', 'scan', 'Scan') + `<span class="railgap"></span>` + rb('event', 'event', 'Event') + rb('menu', 'menu', 'Menu');
   }
   s.innerHTML = `<div class="rail-logo"><span class="logo-tag"></span></div>${html}`;
@@ -227,8 +242,8 @@ function renderTop() {
   if (atEvent() && !sess) {
     const n = Object.values(kits[MY_KIT]?.stock || {}).reduce((a, x) => a + Math.max(0, x), 0);
     b.hidden = false; b.className = quickSell ? 'evbanner quick' : 'evbanner';
-    b.innerHTML = quickSell ? `<b>Quick sell is on.</b> Each tap on a tile sells one. ${plural(n, 'piece')} left with you.`
-      : `<b>${plural(n, 'piece')} with you at ${esc(event.name)}.</b> Tap a tile and press Sold, or turn on Quick sell.`;
+    b.className = 'evbanner';
+    b.innerHTML = `<b>${plural(n, 'piece')} with you at ${esc(event.name)}.</b> Tap items (or scan them) to add them to the sale, then press Checkout.`;
   } else b.hidden = true;
 }
 function renderSync() {
@@ -255,6 +270,7 @@ setInterval(tick, 20000);
 // ---------- typing grid ----------
 let gridLayout = null, extraRows = [], extraCols = [], gridVals = {}, gridFor = '';
 function gridModel() {
+  if (gridLoc) return { layout: 'list', rows: Object.values(items).filter(it => locOf(it.path) === gridLoc).map(it => it.path).sort((a, b) => a.join(' ').localeCompare(b.join(' '), undefined, { numeric: true })), cols: ['How many'] };
   const leaves = itemsUnder(nav).filter(it => it.path.length > nav.length);
   const sizeLike = leaves.filter(it => isSize(last(it.path))).length;
   const draftRows = [...drafts].map(d => d.split(SEP)).filter(p => p.length > nav.length && startsWith(p, nav));
@@ -271,14 +287,15 @@ function gridModel() {
 }
 const cellPath = (m, row, col) => m.layout === 'matrix' ? row.concat(col) : row;
 function renderMatrix(g) {
-  if (gridFor !== key(nav)) { extraRows = []; extraCols = []; gridVals = {}; gridLayout = null; gridFor = key(nav); }
+  if (gridFor !== key(nav) + (gridLoc || '')) { extraRows = []; extraCols = []; gridVals = {}; gridLayout = null; gridFor = key(nav) + (gridLoc || ''); }
   if (gridMode === 'pack' && !atEvent()) gridMode = 'receive';
   const m = gridModel();
   const modes = [['receive', 'Receive shipment', 'Adds to what you have'], ['remove', 'Take out', 'Sold, given away, damaged'], ['count', 'Count shelf', 'Replaces the numbers']];
   if (atEvent()) modes.push(['pack', 'Pack for event', `Moves pieces to ${event.name}`]);
-  const rel = p => p.slice(nav.length).join(' / ') || last(p) || 'Home';
+  const rel = p => gridLoc ? p.join(' / ') : (p.slice(nav.length).join(' / ') || last(p) || 'Home');
   const hasVals = Object.values(gridVals).some(v => v !== '');
-  let html = `<div class="mx-head"><h1>${esc(last(nav) || 'All inventory')}</h1>${nav.length ? '' : '<p class="muted">Open a category first to see just its items.</p>'}</div>
+  let html = gridLoc ? `<div class="mx-head"><h1>Spot ${esc(gridLoc)}</h1><p class="muted">Everything kept at ${esc(gridLoc)}. <button class="linkbtn" id="gLocOff">Show by category instead</button></p></div>` : `<div class="mx-head"><h1>${esc(last(nav) || 'All inventory')}</h1>${nav.length ? '' : '<p class="muted">Open a category first to see just its items.</p>'}</div>`;
+  html += `
     <div class="seg mx-modes" style="grid-template-columns:repeat(${modes.length},1fr)">${modes.map(([v, l, s]) => `<button data-gmode="${v}" class="${gridMode === v ? 'on' : ''} gm-${v}">${l}<small>${s}</small></button>`).join('')}</div>
     <div class="mx-tools"><button class="btn small" data-glayout="${m.layout === 'matrix' ? 'list' : 'matrix'}">${m.layout === 'matrix' ? 'Show as a list without sizes' : 'Show sizes as columns'}</button>
       ${m.layout === 'matrix' ? `<span class="muted small">Add size columns:</span>${Object.keys(PRESETS).map(p => `<button class="chip" data-gpreset="${esc(p)}">${esc(p)}</button>`).join('')}` : ''}</div>`;
@@ -307,7 +324,7 @@ function renderMatrix(g) {
 }
 function updateSaveButtons() { const h = Object.values(gridVals).some(v => v !== ''); const s = $('#gSave'), c = $('#gClear'); if (s) s.disabled = !h; if (c) c.disabled = !h; }
 function saveGrid() {
-  let pieces = 0, cells = 0, neg = 0;
+  let pieces = 0, cells = 0, neg = 0; const recvTags = [];
   for (const [k, raw] of Object.entries(gridVals)) {
     if (raw === '') continue;
     const n = parseInt(raw, 10);
@@ -315,25 +332,27 @@ function saveGrid() {
     const path = k.split(SEP);
     let id = byPath.get(k);
     if (!id) { if (gridMode === 'pack' || gridMode === 'remove') continue; id = uid(); push({ type: 'upsert', id, path }); byPath.set(k, id); }
-    if (gridMode === 'receive') push({ type: 'delta', id, n, loc: 'center' });
+    if (gridMode === 'receive') { push({ type: 'delta', id, n, loc: 'center' }); recvTags.push([id, n]); }
     else if (gridMode === 'remove') { push({ type: 'delta', id, n: -n, loc: 'center' }); if (items[id] && items[id].qty - n < 0) neg++; }
     else if (gridMode === 'count') push({ type: 'set', id, n: Math.max(0, n), loc: 'center' });
     else push({ type: 'move', id, n, from: 'center', to: MY_KIT });
     pieces += n; cells++;
   }
   gridVals = {}; extraRows = []; extraCols = [];
+  recompute(); recvTags.forEach(([id, n]) => queueTags(id, n));
   commit();
   toast({ receive: `Added ${plural(pieces, 'piece')} to stock`, remove: `Took ${plural(pieces, 'piece')} out of stock`, count: `Saved counts for ${plural(cells, 'item')}`, pack: `Packed ${plural(pieces, 'piece')}` }[gridMode] + (neg ? `. ${plural(neg, 'item')} went below zero, so recount ${neg === 1 ? 'it' : 'them'}` : ''));
 }
 
 // ---------- navigation ----------
 function navigate(p) {
+  if (view !== 'grid') view = 'browse';
   nav = p; query = ''; $('#search').value = '';
   history.pushState({ nav }, '');
   render(); $('#main').scrollTop = 0;
 }
 window.addEventListener('popstate', e => {
-  if (!$('#modal').hidden) { closeModal(); history.pushState({ nav }, ''); return; }
+  if (!$('#modal').hidden) { if (!$('#modal')._locked) closeModal(); history.pushState({ nav }, ''); return; }
   nav = (e.state && e.state.nav) || []; render();
 });
 
@@ -349,7 +368,7 @@ function closeModal() {
   sheetRefresh = null; const m = $('#modal'); m.hidden = true; $('#sheet').innerHTML = '';
   const f = m._onClose; m._onClose = null; if (f) f();
 }
-$('#modal').addEventListener('click', e => { if (e.target.id === 'modal' || e.target.closest('[data-close]')) closeModal(); });
+$('#modal').addEventListener('click', e => { if ($('#modal')._locked) return; if (e.target.id === 'modal' || e.target.closest('[data-close]')) closeModal(); });
 let toastTimer;
 function toast(msg, action, fn) {
   const t = $('#toast');
@@ -437,7 +456,9 @@ function openItem(id) {
     sheet.innerHTML = head(sized ? `${it.path[it.path.length - 2]}, size ${last(it.path)}` : last(it.path), it.path.slice(0, sized ? -2 : -1).join(' / ')) + `
       <div class="itemtop"><button class="itemphoto ${src ? 'hasimg' : ''}" id="phBtn">${src ? `<img src="${src}" alt="">` : `${ic('camera')}<span>Add photo</span>`}</button>
         <div class="itemnum"><span class="bigtag ${stockClass(q)}"><b>${q}</b></span><p class="stocknote muted">${esc(note)}</p></div></div>
-      ${atEvent() ? `<button class="btn sell wide" data-d="-1">Sold one</button><div class="adj">${[-5, -1, 1, 5].map(n => `<button class="adjbtn ${n < 0 ? 'neg' : 'pos'}" data-d="${n}">${n > 0 ? '+' : '−'}${Math.abs(n)}</button>`).join('')}</div>`
+      <div class="metarow"><button class="metabtn ${priceOf(it.path) == null ? 'missing' : ''}" id="prBtn">${priceOf(it.path) != null ? `Price ${money(priceOf(it.path))}` : 'No price yet. Set one'}</button><button class="metabtn" id="locBtn">${locOf(it.path) ? 'Spot ' + esc(locOf(it.path)) : 'Set a spot'}</button>${it.barcode ? `<button class="metabtn" id="tagBtn">Print a sticker</button>` : ''}</div>
+      ${atEvent() ? `<button class="btn primary wide addcart" data-addcart="1">Add to the sale</button>
+        <div class="adjrow"><span class="adjlbl">Fix count</span><div class="adj">${[-1, 1].map(n => `<button class="adjbtn ${n < 0 ? 'neg' : 'pos'}" data-d="${n}">${n > 0 ? '+' : '−'}${Math.abs(n)}</button>`).join('')}</div></div>`
       : `<div class="adjrow"><span class="adjlbl">Take out</span><div class="adj">${[-1, -5, -10].map(n => `<button class="adjbtn neg" data-d="${n}">−${-n}</button>`).join('')}</div></div>
          <div class="adjrow"><span class="adjlbl">Receive</span><div class="adj">${[1, 5, 10].map(n => `<button class="adjbtn pos" data-d="${n}">+${n}</button>`).join('')}</div></div>`}
       <div class="setrow"><input id="setN" type="number" inputmode="numeric" placeholder="${atEvent() ? 'How many you have right now' : 'The exact number on the shelf'}"><button class="btn" id="setBtn">Set</button></div>
@@ -451,12 +472,17 @@ function openItem(id) {
   sheet.onclick = e => {
     const it = items[id]; if (!it) return;
     if (e.target.closest('#phBtn')) { openPhoto(photoTarget(it)); return; }
+    if (e.target.id === 'prBtn') { openPrice(photoTarget(it), false); return; }
+    if (e.target.id === 'locBtn') { openLoc(photoTarget(it)); return; }
+    if (e.target.id === 'tagBtn') { queueTags(id, 1); commit(); toast('Added a sticker to Print stickers'); return; }
+    if (e.target.closest('[data-addcart]')) { addToCart(id); closeModal(); return; }
     const d = e.target.closest('[data-d]');
     if (d) {
       const n = +d.dataset.d;
       if (atEvent() && n < 0 && kitQty(MY_KIT, id) + n < 0) { toast(`You only have ${kitQty(MY_KIT, id)} with you`); return; }
       addDelta(id, n); vibrate(15);
-      toast(atEvent() && n < 0 ? `Sold ${-n}` : `${n > 0 ? 'Received' : 'Took out'} ${Math.abs(n)}`);
+      if (n > 0 && !atEvent()) { queueTags(id, n); commit(); }
+      toast(atEvent() ? `Count fixed` : `${n > 0 ? 'Received' : 'Took out'} ${Math.abs(n)}`);
       return;
     }
     if (e.target.id === 'setBtn') { const v = parseInt($('#setN').value, 10); if (!isNaN(v)) { setQty(id, v); $('#setN').value = ''; toast(`Set to ${v}`); } }
@@ -472,14 +498,20 @@ function openItem(id) {
   };
   sheet.onkeydown = e => { if (e.key !== 'Enter') return; const map = { setN: 'setBtn', bcIn: 'bcBtn', renameIn: 'renameBtn', packN: 'packBtn' }; if (map[e.target.id]) $('#' + map[e.target.id]).click(); };
 }
-function sellOne(id) {
+let payMode = load('inv.payMode', 'cash');
+function sellOne(id, pay) {
   const it = items[id]; if (!it) return;
+  pay = pay || payMode;
   const mine = kitQty(MY_KIT, id);
   if (mine <= 0) { vibrate([50, 50, 50]); toast(`None with you today. ${it.qty} at the center.`); return; }
-  addDelta(id, -1); vibrate(25);
-  toast(`Sold one. ${mine - 1} left with you.`, 'Undo', () => {
-    push({ type: 'delta', id, n: 1, loc: MY_KIT });
-    if (event && event.log[id]) { event.log[id].sold = Math.max(0, event.log[id].sold - 1); save('inv.event', event); }
+  const price = priceOf(it.path);
+  push({ type: 'delta', id, n: -1, loc: MY_KIT, eid: event.eid, pay, price: price == null ? undefined : price });
+  const e = event.log[id] || (event.log[id] = { sold: 0, added: 0 });
+  e.sold += 1; e[pay] = (e[pay] || 0) + 1; e.money = (e.money || 0) + (price || 0); save('inv.event', event);
+  commit(); vibrate(25);
+  toast(`Sold one, ${pay}${price != null ? ', ' + money(price) : ', no price set'}. ${mine - 1} left.`, 'Undo', () => {
+    push({ type: 'delta', id, n: 1, loc: MY_KIT, eid: event.eid, pay, price: price == null ? undefined : price, undo: true });
+    const x = event.log[id]; if (x) { x.sold = Math.max(0, x.sold - 1); x[pay] = Math.max(0, (x[pay] || 0) - 1); x.money = (x.money || 0) - (price || 0); save('inv.event', event); }
     commit();
   });
 }
@@ -524,12 +556,13 @@ function openAdd(opts = {}) {
         <p class="muted small">Things in this folder ${sized ? 'have' : "don't have"} sizes, like the rest of ${esc(last(where))}. You can change that in the folder's settings.</p>
         <button class="btn primary wide" id="saveFolder">Create folder</button>`;
     } else if (kind === 'design') {
-      body = `<label for="nm">Design name</label><input id="nm" placeholder="e.g. Black logo tee">${sizeEditor('Sizes')}
+      body = `<label for="nm">Design name</label><input id="nm" placeholder="e.g. Black logo tee">
+        <label for="dprice">Price${priceOf(where) != null ? ` (leave empty to use ${money(priceOf(where))} from ${esc(last(where))})` : ''}</label><input id="dprice" inputmode="decimal" placeholder="${priceOf(where) != null ? priceOf(where) : 'e.g. 15'}">${sizeEditor('Sizes')}
         <button class="btn primary wide" id="saveDesign">Add design</button>`;
     } else if (kind === 'sizes') {
       body = sizeEditor(`Sizes for ${esc(last(where))}`) + `<button class="btn primary wide" id="saveSizes">Add sizes</button>`;
     } else {
-      body = `<div class="itemrows">${rows.map((r, i) => `<div class="itemrow"><input class="rn" data-i="${i}" placeholder="${i ? 'Another item' : 'e.g. Monopoly'}" value="${esc(r.name)}"><input class="rq" data-i="${i}" type="number" inputmode="numeric" placeholder="How many" value="${esc(r.qty)}"><input class="rb" data-i="${i}" placeholder="Barcode (optional)" value="${esc(r.barcode)}"></div>`).join('')}</div>
+      body = `<div class="itemrows">${rows.map((r, i) => `<div class="itemrow"><input class="rn" data-i="${i}" placeholder="${i ? 'Another item' : 'e.g. Monopoly'}" value="${esc(r.name)}"><input class="rq" data-i="${i}" type="number" inputmode="numeric" placeholder="How many" value="${esc(r.qty)}"><input class="rp" data-i="${i}" inputmode="decimal" placeholder="Price" value="${esc(r.price || '')}"><input class="rb" data-i="${i}" placeholder="Barcode (optional)" value="${esc(r.barcode)}"></div>`).join('')}</div>
         <button class="btn wide" id="moreRow">${ic('plus')}Another item</button>
         <button class="btn primary wide" id="saveItems">Add to ${esc(last(where))}</button>`;
     }
@@ -542,6 +575,7 @@ function openAdd(opts = {}) {
     $$('.rn', sheet).forEach(e => { rows[+e.dataset.i].name = e.value; });
     $$('.rq', sheet).forEach(e => { rows[+e.dataset.i].qty = e.value; });
     $$('.rb', sheet).forEach(e => { rows[+e.dataset.i].barcode = e.value; });
+    $$('.rp', sheet).forEach(e => { rows[+e.dataset.i].price = e.value; });
   };
   const sizeQty = () => $$('.szq', sheet).map(e => parseInt(e.value, 10) || 0);
   const redrawKeeping = (q) => { const nm = $('#nm') && $('#nm').value; draw(); if (nm && $('#nm')) $('#nm').value = nm; $$('.szq', sheet).forEach((x, i) => { if (q[i]) x.value = q[i]; }); };
@@ -587,12 +621,13 @@ function openAdd(opts = {}) {
     if (e.target.id === 'saveDesign') {
       if (!nm) { toast('Type the design name, like Black logo tee'); return; }
       if (!sizes.length) { toast('Pick at least one size'); return; }
-      const n = addSizes(where.concat(nm), sizeQty()); commit(); closeModal();
+      const dp = parseFloat(($('#dprice').value || '').replace(/[^\d.]/g, '')); if (!isNaN(dp)) push({ type: 'attr', path: where.concat(nm), price: dp });
+      const n = addSizes(where.concat(nm), sizeQty()); recompute(); sizes.forEach((z, i) => { const q = sizeQty()[i]; if (q) queueTags(byPath.get(key(where.concat(nm, z))), q); }); commit(); closeModal();
       toast(`Added ${nm}${n ? ` with ${plural(n, 'piece')}` : ''}`, 'Add photo', () => openPhoto(where.concat(nm)));
     }
     if (e.target.id === 'saveSizes') {
       if (!sizes.length) { toast('Pick at least one size'); return; }
-      const n = addSizes(where, sizeQty()); commit(); closeModal(); toast(`Added sizes${n ? `, ${plural(n, 'piece')}` : ''}`);
+      const q = sizeQty(); const n = addSizes(where, q); recompute(); sizes.forEach((z, i) => { if (q[i]) queueTags(byPath.get(key(where.concat(z))), q[i]); }); commit(); closeModal(); toast(`Added sizes${n ? `, ${plural(n, 'piece')}` : ''}`);
     }
     if (e.target.id === 'saveItems') {
       keepTyped();
@@ -602,6 +637,8 @@ function openAdd(opts = {}) {
         const path = where.concat(r.name.trim()), k = key(path), id = byPath.get(k) || uid();
         push({ type: 'upsert', id, path, barcode: r.barcode.trim() || undefined }); byPath.set(k, id);
         const q = parseInt(r.qty, 10); if (q) push({ type: 'delta', id, n: q, loc: 'center' });
+        const pr = parseFloat(String(r.price || '').replace(/[^\d.]/g, '')); if (!isNaN(pr)) push({ type: 'attr', path, price: pr });
+        if (q) { recompute(); queueTags(byPath.get(k), q); }
       }
       commit(); closeModal();
       if (ok.length === 1) toast(`Added ${ok[0].name.trim()}`, 'Add photo', () => openPhoto(where.concat(ok[0].name.trim())));
@@ -620,12 +657,16 @@ function openFolderMenu() {
       <button class="btn wide" id="fPhoto">${ic('camera')}${photos[key(path)] ? 'Change photo' : 'Add photo'}</button>
       ${design ? '' : `<p class="q">Do things in ${esc(last(path))} come in sizes?</p>
       <div class="seg"><button data-fsized="yes" class="${sized ? 'on' : ''}">Yes, sizes<small>Each design gets S, M, L and so on</small></button><button data-fsized="no" class="${sized ? '' : 'on'}">No sizes<small>One count per item</small></button></div>`}
+      <div class="metarow"><button class="metabtn" id="fPrice">${ownPrice(path) != null ? 'Price ' + money(ownPrice(path)) : design ? 'Set the price' : 'Set one price for everything in here'}</button><button class="metabtn" id="fLoc">${locOf(path) ? 'Spot ' + esc(locOf(path)) : 'Set a spot, like 3A'}</button><button class="metabtn" id="fTags">Print stickers for everything here</button></div>
       <label for="fRename">Rename</label>
       <div class="setrow"><input id="fRename" value="${esc(last(path))}"><button class="btn" id="fRenameBtn">Rename</button></div>
       <button class="btn danger wide" id="fDel">Delete ${esc(last(path))} and everything in it (${plural(n, 'item')})</button>`;
   });
   $('#sheet').onclick = e => {
     if (e.target.closest('#fPhoto')) openPhoto(path);
+    if (e.target.id === 'fPrice') openPrice(path, !design);
+    if (e.target.id === 'fLoc') openLoc(path);
+    if (e.target.id === 'fTags') { let t = 0; for (const it of itemsUnder(path)) if (it.qty > 0) { queueTags(it.id, it.qty); t += it.qty; } commit(); closeModal(); toast(t ? `${plural(t, 'sticker')} added. Open Print stickers.` : 'Nothing in stock here'); }
     const fs = e.target.closest('[data-fsized]');
     if (fs) { push({ type: 'folder', path, sizes: fs.dataset.fsized === 'yes' }); commit(); toast(fs.dataset.fsized === 'yes' ? 'Items here now have sizes' : 'Items here now have no sizes'); }
     if (e.target.id === 'fRenameBtn') {
@@ -666,12 +707,12 @@ function tally(id, n = 1) {
 }
 function openTallyEditor(id, after) {
   const it = items[id]; if (!it) return;
-  const ask = { receive: 'How many arrived?', remove: 'How many are going out?', count: `The system says ${it.qty}. How many did you count?`, pack: `${it.qty} at the center. How many are you taking?` }[sess.kind];
+  const ask = { receive: 'How many arrived?', remove: 'How many are going out?', count: `The system says ${it.qty}. How many did you count? Type the number and press Enter, then scan the next item.`, pack: `${it.qty} at the center. How many are you taking?` }[sess.kind];
   openModal(() => {
     const c = sess.counts[id];
     $('#sheet').innerHTML = head(last(it.path), it.path.slice(0, -1).join(' / ')) + `
       <p class="center">${ask}</p>
-      <div class="setrow big"><button class="btn" data-cd="-1">−</button><input id="cIn" type="number" inputmode="numeric" value="${c ?? ''}" placeholder="0"><button class="btn" data-cd="1">+</button></div>
+      <div class="setrow big"><button class="btn" data-cd="-1">−</button><input id="cIn" type="text" inputmode="numeric" autocomplete="off" value="${c ?? ''}" placeholder="0"><button class="btn" data-cd="1">+</button></div>
       <div class="row gap"><button class="btn" id="cClear">Clear</button><button class="btn primary grow" id="cOk">Save</button></div>`;
     setTimeout(() => { const i = $('#cIn'); if (i) { i.focus(); i.select(); } }, 50);
   }, null, false);
@@ -681,7 +722,20 @@ function openTallyEditor(id, after) {
     if (e.target.id === 'cOk') { const v = parseInt($('#cIn').value, 10); sess.counts[id] = isNaN(v) ? 0 : Math.max(0, v); saveSess(); closeModal(); render(); if (after) after(); }
     if (e.target.id === 'cClear') { delete sess.counts[id]; saveSess(); closeModal(); render(); if (after) after(); }
   };
-  $('#sheet').onkeydown = e => { if (e.key === 'Enter') $('#cOk').click(); };
+  $('#sheet').onkeydown = e => {
+    if (e.key !== 'Enter') return;
+    const v = $('#cIn').value.trim();
+    // The scanner typed the next item's barcode into this box (maybe right after a number you typed):
+    // save the number for this item, then jump to the scanned one.
+    const hit = v.length >= 6 && Object.values(items).find(x => x.barcode && x.barcode.length >= 6 && v.endsWith(x.barcode));
+    if (hit) {
+      e.preventDefault();
+      const typed = v.slice(0, v.length - hit.barcode.length).replace(/\D/g, '');
+      if (typed) { sess.counts[id] = parseInt(typed, 10); saveSess(); }
+      closeModal(); render(); handleCode(hit.barcode, null); return;
+    }
+    $('#cOk').click();
+  };
 }
 function openReview() {
   const scope = nav.slice(), kind = sess.kind, K = KIND[kind];
@@ -713,17 +767,17 @@ function openReview() {
     const ed = e.target.closest('[data-edit]'); if (ed) { openTallyEditor(ed.dataset.edit, openReview); return; }
     if (e.target.id === 'discard' && confirm('Cancel and throw away these taps?')) { sess = null; saveSess(); closeModal(); render(); }
     if (e.target.id !== 'apply') return;
-    let n = 0;
+    let n = 0; const recvT = [];
     for (const [id, c] of Object.entries(sess.counts)) {
       if (!items[id]) continue;
-      if (kind === 'receive' && c > 0) { push({ type: 'delta', id, n: c, loc: 'center' }); n += c; }
+      if (kind === 'receive' && c > 0) { push({ type: 'delta', id, n: c, loc: 'center' }); n += c; recvT.push([id, c]); }
       if (kind === 'remove' && c > 0) { push({ type: 'delta', id, n: -c, loc: 'center' }); n += c; }
-      if (kind === 'pack' && c > 0) { push({ type: 'move', id, n: c, from: 'center', to: MY_KIT }); n += c; }
+      if (kind === 'pack' && c > 0) { push({ type: 'move', id, n: c, from: 'center', to: MY_KIT, eid: event && event.eid }); n += c; }
       if (kind === 'count' && items[id].qty !== c) { push({ type: 'set', id, n: c, loc: 'center' }); n++; }
     }
     if (kind === 'count' && $('#zeroOthers') && $('#zeroOthers').checked)
       for (const it of itemsUnder(scope)) if (sess.counts[it.id] == null && it.qty !== 0) { push({ type: 'set', id: it.id, n: 0, loc: 'center' }); n++; }
-    sess = null; saveSess(); closeModal(); commit(); toast(K.doneMsg(n));
+    sess = null; saveSess(); recompute(); recvT.forEach(([id, c]) => queueTags(id, c)); closeModal(); commit(); toast(K.doneMsg(n) + (recvT.length ? '. Stickers added to Print stickers.' : ''));
   };
 }
 
@@ -731,21 +785,27 @@ function openReview() {
 function openLocation() {
   if (atEvent()) return openEventEnd();
   openModal(() => {
-    const d = new Date();
-    $('#sheet').innerHTML = head('Taking this tablet to an event?') + `
-      <p>Name the event, then tap each piece you put in the box. Those pieces move from the center to this tablet. At the event, tap a tile to sell it. You don't need WiFi.</p>
-      <label for="evName">Event name</label>
-      <input id="evName" value="Event ${d.toLocaleDateString(undefined, { month: 'short', day: 'numeric' })}" placeholder="e.g. Clifton fair">
-      <div class="row gap"><button class="btn" data-close>Stay at the center</button><button class="btn primary grow" id="startEvent">Start the event and pack</button></div>`;
-    setTimeout(() => { const i = $('#evName'); if (i) i.select(); }, 50);
+    const today = todayStr();
+    const soon = eventList().filter(e => e.date >= today).slice(0, 8);
+    $('#sheet').innerHTML = head('Which event is this tablet going to?') + `
+      <p>Pick the event, then tap each piece you put in the box. Those pieces move from the center to this tablet. You don't need WiFi at the event.</p>
+      <div class="evpick">${soon.map(e => `<button class="evopt ${e.date === today ? 'today' : ''}" data-eid="${e.id}"><b>${esc(e.name)}</b><span>${e.date === today ? 'Today' : esc(fmtDate(e.date))}</span></button>`).join('') || '<p class="muted">No events are planned. Plan them on the laptop under Events, or make one for today below.</p>'}</div>
+      <details class="more"><summary>Not on the list? Make one for today</summary>
+        <div class="setrow"><input id="evName" placeholder="Event name, e.g. Clifton fair"><button class="btn" id="startEvent">Start</button></div></details>
+      <button class="btn wide" data-close>Stay at the center</button>`;
   }, null, false);
+  const start = (eid, name) => {
+    if (sess) { sess = null; saveSess(); }
+    event = { name, eid, start: Date.now(), log: {} }; save('inv.event', event);
+    push({ type: 'kit_info', loc: MY_KIT, name: deviceName, event: name, eid, active: true, started: event.start });
+    closeModal(); commit(); navigate([]); startSess('pack');
+  };
   $('#sheet').onclick = e => {
+    const o = e.target.closest('[data-eid]'); if (o) { const ev = events[o.dataset.eid]; start(ev.id, ev.name); return; }
     if (e.target.id === 'startEvent') {
-      if (sess) { sess = null; saveSess(); }
-      const name = $('#evName').value.trim() || 'Event';
-      event = { name, start: Date.now(), log: {} }; save('inv.event', event);
-      push({ type: 'kit_info', loc: MY_KIT, name: deviceName, event: name, active: true, started: event.start });
-      closeModal(); commit(); navigate([]); startSess('pack');
+      const name = $('#evName').value.trim(); if (!name) { toast('Type the event name'); return; }
+      const eid = 'e' + uid().slice(-10);
+      push({ type: 'event_def', eid, name, date: todayStr() }); start(eid, name);
     }
   };
 }
@@ -757,7 +817,9 @@ function openEventEnd() {
     const left = Object.entries(stock).map(([id, n]) => ({ it: items[id], n })).filter(x => x.it && x.n !== 0).sort((a, b) => byName(a.it, b.it));
     const soldN = sold.reduce((s, x) => s + x.n, 0), leftN = left.reduce((s, x) => s + x.n, 0);
     const row = x => `<div class="rrow ${x.n < 0 ? 'diff' : ''}" data-open="${x.it.id}"><span class="rthumb">${artInner(x.it.path, false)}</span><span class="rname">${esc(x.it.path.join(' / '))}</span><span class="rnums"><b>${x.n}</b></span></div>`;
+    const cashN = Object.values(event.log).reduce((s, v) => s + (v.cash || 0), 0), cardN = Object.values(event.log).reduce((s, v) => s + (v.card || 0), 0), moneyT = Object.values(event.log).reduce((s, v) => s + (v.money || 0), 0);
     $('#sheet').innerHTML = head(event.name, `Started ${new Date(event.start).toLocaleString([], { weekday: 'short', hour: 'numeric', minute: '2-digit' })}`) + `
+      <div class="evnums"><span><b>${soldN}</b> sold</span><span><b>${cashN}</b> paid cash</span><span><b>${cardN}</b> paid by card</span><span><b>${money(moneyT) || '$0'}</b> total</span></div>
       <h3>Sold: ${soldN}</h3><div class="rlist">${sold.map(row).join('') || '<p class="muted">Nothing sold yet.</p>'}</div>
       <h3>Still with you: ${leftN}</h3><div class="rlist">${left.map(row).join('') || '<p class="muted">Nothing left.</p>'}</div>
       <p class="muted small">Tap a row to fix a number first. Sales reach the laptop as soon as this tablet is on the center WiFi.</p>
@@ -768,7 +830,7 @@ function openEventEnd() {
     const o = e.target.closest('[data-open]'); if (o) { openItem(o.dataset.open); return; }
     if (e.target.id === 'packMore') { closeModal(); startSess('pack'); }
     if (e.target.id === 'endEvent') {
-      for (const [id, n] of Object.entries(kits[MY_KIT]?.stock || {})) if (items[id] && n !== 0) push({ type: 'move', id, n, from: MY_KIT, to: 'center' });
+      for (const [id, n] of Object.entries(kits[MY_KIT]?.stock || {})) if (items[id] && n !== 0) push({ type: 'move', id, n, from: MY_KIT, to: 'center', eid: event.eid });
       push({ type: 'kit_info', loc: MY_KIT, active: false });
       const name = event.name;
       event = null; save('inv.event', null); quickSell = false; save('inv.quickSell', false);
@@ -815,8 +877,9 @@ function handleCode(code, src) {
     return;
   }
   const label = esc(it.path.slice(-2).join(' '));
+  if (sess && sess.kind === 'count') { closeModal(); openTallyEditor(it.id); return; }
   if (sess) { tally(it.id); log(`${KIND[sess.kind].verb} <b>${label}</b>: ${sess.counts[it.id]}`); return; }
-  if (atEvent() && (scanAction === 'minus' || quickSell)) { sellOne(it.id); log(`Sold <b>${label}</b>`); return; }
+  if (typeof sellMode === 'function' && sellMode()) { if (!$('#modal')._locked) { closeModal(); addToCart(it.id); } return; }
   if (scanAction === 'plus') { addDelta(it.id, 1); log(`Received <b>${label}</b>, now ${hereQty(items[it.id])}`); return; }
   if (scanAction === 'minus') { addDelta(it.id, -1); log(`Took out <b>${label}</b>, now ${hereQty(items[it.id])}`); return; }
   closeModal(); openItem(it.id);
@@ -885,33 +948,36 @@ function interpret(rows) {
   const h = rows[0].map(x => x.trim().toLowerCase());
   const isQty = x => /^(qty|quantity|count|stock|amount|on hand|in stock|how many)$/.test(x);
   const isBc = x => /^(barcode|isbn|upc|ean|sku|code)$/.test(x);
-  const isIgnored = x => /^(notes?|price|cost|description|id|at_events|at events|total)$/.test(x);
+  const isIgnored = x => /^(notes?|cost|description|id|at_events|at events|total)$/.test(x);
+  const isPrice = x => /^(price|sell price|sale price)$/.test(x), isLoc = x => /^(location|spot|shelf|loc)$/.test(x);
   const hasHeader = h.some(x => isQty(x) || isBc(x) || /^(category|subcategory|type|size|name|title|item|design|color|level\d*)$/.test(x));
   let qi, bi, pcols;
-  if (hasHeader) { qi = h.findIndex(isQty); bi = h.findIndex(isBc); pcols = h.map((_, i) => i).filter(i => i !== qi && i !== bi && !isIgnored(h[i])); }
+  let pi = -1, li = -1;
+  if (hasHeader) { qi = h.findIndex(isQty); bi = h.findIndex(isBc); pi = h.findIndex(isPrice); li = h.findIndex(isLoc); pcols = h.map((_, i) => i).filter(i => i !== qi && i !== bi && i !== pi && i !== li && !isIgnored(h[i])); }
   else { const w = Math.max(...rows.map(r => r.length)); qi = w - 1; bi = -1; pcols = [...Array(Math.max(0, w - 1)).keys()]; }
   const agg = new Map();
   for (const r of (hasHeader ? rows.slice(1) : rows)) {
     const path = cleanPath(pcols.map(i => r[i] || '')); if (!path.length) continue;
     let qty = qi >= 0 ? parseInt(String(r[qi] || '').replace(/[^\d-]/g, ''), 10) : 0; if (isNaN(qty)) qty = 0;
     const bc = bi >= 0 ? String(r[bi] || '').trim() : '';
+    const pr = pi >= 0 ? parseFloat(String(r[pi] || '').replace(/[^\d.]/g, '')) : NaN, lo = li >= 0 ? String(r[li] || '').trim() : '';
     const k = key(path), prev = agg.get(k);
-    if (prev) { prev.qty += qty; if (bc) prev.bc = bc; } else agg.set(k, { path, qty, bc });
+    if (prev) { prev.qty += qty; if (bc) prev.bc = bc; if (!isNaN(pr)) prev.price = pr; if (lo) prev.loc = lo; } else agg.set(k, { path, qty, bc, price: isNaN(pr) ? null : pr, loc: lo });
   }
   return { recs: [...agg.values()], cols: pcols.map(i => hasHeader ? rows[0][i] : 'column ' + (i + 1)), qtyCol: qi >= 0 ? (hasHeader ? rows[0][qi] : 'the last column') : null, bcCol: bi >= 0 ? rows[0][bi] : null };
 }
-const TEMPLATE = `category,subcategory,item,size,qty,barcode
-Clothes,Shirts,Black logo tee,S,12,
-Clothes,Shirts,Black logo tee,M,20,
-Clothes,Shirts,Black logo tee,L,15,
-Clothes,Shirts,Black logo tee,XL,6,
-Clothes,Sweaters,Grey hoodie,M,10,
-Clothes,Sweaters,Grey hoodie,L,7,
-Toys,Board Games,Monopoly,,2,
-Toys,Board Games,Uno,,5,
-Toys,Stuffed Animals,Teddy bear,,9,
-Books,Fiction,Charlotte's Web,,4,9780064400558
-Books,Non-fiction,The Way Things Work,,1,
+const TEMPLATE = `category,subcategory,item,size,qty,price,location,barcode
+Clothes,Shirts,Black logo tee,S,12,15,3A,
+Clothes,Shirts,Black logo tee,M,20,15,3A,
+Clothes,Shirts,Black logo tee,L,15,15,3A,
+Clothes,Shirts,Black logo tee,XL,6,15,3A,
+Clothes,Sweaters,Grey hoodie,M,10,25,3B,
+Clothes,Sweaters,Grey hoodie,L,7,25,3B,
+Toys,Board Games,Monopoly,,2,20,4A,
+Toys,Board Games,Uno,,5,8,4A,
+Toys,Stuffed Animals,Teddy bear,,9,12,4B,
+Books,Fiction,Charlotte's Web,,4,9,5A,9780064400558
+Books,Non-fiction,The Way Things Work,,1,18,5B,
 `;
 function download(name, text) {
   if (NATIVE) { NATIVE.share(name, text); return; }
@@ -923,7 +989,7 @@ function exportCSV() {
   const depth = Math.max(4, ...list.map(i => i.path.length));
   const names = ['category', 'subcategory', 'item', 'size'].concat(Array.from({ length: depth - 4 }, (_, i) => 'level' + (i + 5)));
   const q = s => /[",\n]/.test(s) ? `"${String(s).replace(/"/g, '""')}"` : s;
-  const lines = [names.concat('qty', 'at_events', 'barcode').join(',')].concat(list.map(it => it.path.concat(Array(depth - it.path.length).fill('')).map(q).concat(it.qty, awayQty(it.id), q(it.barcode || '')).join(',')));
+  const lines = [names.concat('qty', 'price', 'location', 'at_events', 'barcode').join(',')].concat(list.map(it => it.path.concat(Array(depth - it.path.length).fill('')).map(q).concat(it.qty, priceOf(it.path) ?? '', q(locOf(it.path)), awayQty(it.id), q(it.barcode || '')).join(',')));
   download(`inventory-${new Date().toISOString().slice(0, 10)}.csv`, lines.join('\n') + '\n');
 }
 function openTemplate() {
@@ -933,7 +999,8 @@ function openTemplate() {
       <ul class="plain">
         <li><b>Clothes:</b> one row per size. Put S, M, L and so on in the size column.</li>
         <li><b>Board games, books, toys:</b> leave the size column empty.</li>
-        <li><b>qty</b> is how many there are. <b>barcode</b> is optional, for scanning (an ISBN for books).</li>
+        <li><b>qty</b> is how many there are. <b>price</b> is what it sells for (sizes share their design's price). <b>location</b> is the shelf spot, like 3A.</li>
+        <li><b>barcode</b> is optional: use the one already on a book or game box. Leave it empty and Stock Deck makes a sticker code.</li>
       </ul>
       <div class="tplpreview"><table>${TEMPLATE.trim().split('\n').slice(0, 9).map((l, i) => `<tr>${l.split(',').map(c => i ? `<td>${esc(c)}</td>` : `<th>${esc(c)}</th>`).join('')}</tr>`).join('')}</table></div>
       <div class="row gap"><button class="btn" id="tplBlank">Download empty template</button><button class="btn primary grow" id="tplEx">Download template with examples</button></div>`;
@@ -947,7 +1014,7 @@ function openImport() {
   let mode = 'add', parsed = null;
   const draw = () => {
     $('#sheet').innerHTML = head('Import a list') + `
-      <p>Choose a CSV file, or copy rows from Excel or Google Sheets and paste them below. Use the same columns as the <button class="linkbtn" id="tplLink">template</button>: category, subcategory, item, size, qty, barcode. Leave size empty for books, games and toys.</p>
+      <p>Choose a CSV file, or copy rows from Excel or Google Sheets and paste them below. Use the same columns as the <button class="linkbtn" id="tplLink">template</button>: category, subcategory, item, size, qty, price, location, barcode. Leave size empty for books, games and toys.</p>
       <label class="btn file">Choose a file<input type="file" id="fileIn" accept=".csv,.txt,.tsv,text/csv,text/plain,text/comma-separated-values" hidden></label>
       <textarea id="csvIn" rows="7" placeholder="category,subcategory,item,size,qty,barcode&#10;Clothes,Shirts,Black logo tee,M,20,&#10;Toys,Board Games,Monopoly,,2,"></textarea>
       <p class="q">What should the numbers do?</p>
@@ -975,7 +1042,7 @@ function openImport() {
     const m = e.target.closest('[data-mode]');
     if (m) { mode = m.dataset.mode; const v = $('#csvIn').value; draw(); $('#csvIn').value = v; preview(); }
     if (e.target.id === 'doImport' && parsed && parsed.recs.length) {
-      let n = 0;
+      let n = 0; const tagJobs = [];
       for (const r of parsed.recs) {
         const k = key(r.path); let id = byPath.get(k);
         if (!id) { if (mode === 'remove') continue; id = uid(); }
@@ -983,8 +1050,13 @@ function openImport() {
         if (mode === 'replace') push({ type: 'set', id, n: r.qty, loc: 'center' });
         else if (r.qty) push({ type: 'delta', id, n: mode === 'remove' ? -r.qty : r.qty, loc: 'center' });
         byPath.set(k, id); n++;
+        const tgt = r.path.length > 1 && isSize(last(r.path)) ? r.path.slice(0, -1) : r.path;
+        if (r.price != null) push({ type: 'attr', path: tgt, price: r.price });
+        if (r.loc) push({ type: 'attr', path: tgt, loc: r.loc });
+        if (mode === 'add' && r.qty > 0) tagJobs.push([id, r.qty]);
       }
-      commit(); closeModal(); toast(`Imported ${plural(n, 'row')}`);
+      recompute(); tagJobs.forEach(([id, q]) => queueTags(id, q));
+      commit(); closeModal(); toast(`Imported ${plural(n, 'row')}${tagJobs.length ? '. Stickers added to Print stickers.' : ''}`);
     }
   };
 }
@@ -1075,10 +1147,14 @@ async function openMenu() {
         <button class="btn wide" id="mType">${ic('type')}Type numbers</button>
         <button class="btn wide" id="mExport">${ic('download')}Export to CSV</button>
         <button class="btn wide" id="mTemplate">${ic('list')}Blank template</button>
+        <button class="btn wide" id="mTags">${ic('scan')}Print stickers</button>
+        <button class="btn wide" id="mLocs">${ic('home')}Locations</button>
+        <button class="btn wide" id="mOrder">${ic('warn')}Order more</button>
+        <button class="btn wide" id="mSales">${ic('history')}Sales</button>
         <button class="btn wide" id="mEvents">${ic('event')}Tablets at events</button>
         <button class="btn wide" id="mLow">${ic('warn')}Running low</button>
         <button class="btn wide" id="mHist">${ic('history')}History</button></div>`}
-      <div class="menu"><button class="btn wide" id="mSync">Sync now</button>${IN_APP ? '<button class="btn wide" id="mServer">Center laptop address</button>' : ''}</div>
+      <div class="menu"><button class="btn wide" id="mSync">Sync now</button>${IN_APP ? '<button class="btn wide" id="mServer">Center laptop address</button>' : ''}${pinOn() ? '<button class="btn wide" id="mLock">Lock this tablet</button>' : ''}${DESK ? `<button class="btn wide" id="mPin">${appSettings.pin_hash ? 'Change the tablet PIN' : 'Set a tablet PIN'}</button><button class="btn wide" id="mCard">Card payment link (Givebutter)</button>` : ''}</div>
       ${laptop && laptop.windows ? `<div class="laptopbox"><h3>This laptop</h3>
         <label class="check"><input type="checkbox" id="lpAuto" ${laptop.autostart ? 'checked' : ''}> Start Stock Deck when this laptop turns on</label>
         <p class="muted small">Closing this window doesn't stop Stock Deck. It keeps running so the tablets can sync. Open it again from the Stock Deck icon on the Desktop or in the Start menu.</p>
@@ -1097,6 +1173,13 @@ async function openMenu() {
     if (id === 'mType') { closeModal(); view = 'grid'; render(); }
     if (id === 'mExport') exportCSV();
     if (id === 'mTemplate') openTemplate();
+    if (id === 'mTags') { closeModal(); openPage('tags'); }
+    if (id === 'mLocs') { closeModal(); openPage('locs'); }
+    if (id === 'mOrder') { closeModal(); openPage('order'); }
+    if (id === 'mSales') { closeModal(); openPage('sales'); }
+    if (id === 'mLock') { closeModal(); lockNow(); }
+    if (id === 'mPin') setPin();
+    if (id === 'mCard') { closeModal(); ACT.cardLink(); }
     if (id === 'mEvents') openEvents();
     if (id === 'mLow') openLow();
     if (id === 'mHist') openHistory();
@@ -1139,15 +1222,16 @@ async function openHistory() {
 // ---------- wiring ----------
 const ACT = {
   home: () => { view = 'browse'; navigate([]); },
-  inventory: () => { view = 'browse'; render(); },
+  inventory: () => { view = 'browse'; gridLoc = null; render(); },
+  priceFor: el => openPrice(decP(el.dataset.p), false), locFor: el => openLoc(decP(el.dataset.p)),
   receive: () => startSess('receive'), remove: () => startSess('remove'), count: () => startSess('count'), pack: () => startSess('pack'),
   review: () => openReview(),
   cancelSess: () => { if (confirm('Cancel and throw away these taps?')) { sess = null; saveSess(); render(); } },
   type: () => { if (sess) { toast('Finish or cancel first'); return; } view = view === 'grid' ? 'browse' : 'grid'; render(); },
   typeHere: () => { view = 'grid'; render(); },
-  gReceive: () => { view = 'grid'; gridMode = 'receive'; save('inv.gridMode', gridMode); render(); },
-  gRemove: () => { view = 'grid'; gridMode = 'remove'; save('inv.gridMode', gridMode); render(); },
-  gCount: () => { view = 'grid'; gridMode = 'count'; save('inv.gridMode', gridMode); render(); },
+  gReceive: () => { gridLoc = null; view = 'grid'; gridMode = 'receive'; save('inv.gridMode', gridMode); render(); },
+  gRemove: () => { gridLoc = null; view = 'grid'; gridMode = 'remove'; save('inv.gridMode', gridMode); render(); },
+  gCount: () => { gridLoc = null; view = 'grid'; gridMode = 'count'; save('inv.gridMode', gridMode); render(); },
   scan: () => openScan(), event: () => openLocation(), eventEnd: () => openEventEnd(),
   quickSell: () => { if (sess) { toast('Finish packing first'); return; } quickSell = !quickSell; save('inv.quickSell', quickSell); render(); toast(quickSell ? 'Quick sell is on. Each tap on a tile sells one.' : 'Quick sell is off'); },
   menu: () => openMenu(), import: () => openImport(), export: () => exportCSV(), template: () => openTemplate(), sheetSetup: () => openSheetSetup(),
@@ -1158,6 +1242,7 @@ const ACT = {
 };
 document.addEventListener('click', e => {
   if (e.target.closest('#sheet')) return;
+  const pm = e.target.closest('[data-pay]'); if (pm) { payMode = pm.dataset.pay; save('inv.payMode', payMode); render(); return; }
   const a = e.target.closest('[data-act]');
   if (a && ACT[a.dataset.act]) { ACT[a.dataset.act](a); return; }
   const nv = e.target.closest('[data-nav]'); if (nv) { view = 'browse'; navigate(decP(nv.dataset.nav)); }
@@ -1177,13 +1262,14 @@ grid.addEventListener('click', e => {
   const gl = e.target.closest('[data-glayout]'); if (gl) { gridLayout = gl.dataset.glayout; render(); return; }
   const gp = e.target.closest('[data-gpreset]'); if (gp) { PRESETS[gp.dataset.gpreset].forEach(c => extraCols.push(c)); render(); return; }
   if (e.target.id === 'gSave') { saveGrid(); return; }
+  if (e.target.id === 'gLocOff') { gridLoc = null; gridVals = {}; render(); return; }
   if (e.target.id === 'gClear') { gridVals = {}; render(); return; }
   const f = e.target.closest('[data-folder]'); if (f) { navigate(nav.concat(f.dataset.folder)); return; }
   const it = e.target.closest('[data-item]');
   if (it) {
     const id = it.dataset.item;
     if (sess) tally(id);
-    else if (atEvent() && quickSell) sellOne(id);
+    else if (typeof sellMode === 'function' && sellMode()) addToCart(id);
     else openItem(id);
     return;
   }

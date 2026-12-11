@@ -10,7 +10,7 @@ rm -rf build dist server/web server/apk && mkdir -p build/gen build/classes dist
 # Translate the app's JavaScript so it also runs on older Android tablets (Chrome 58+ web engine).
 cp -r web build/www
 ESBUILD=${ESBUILD:-$(command -v esbuild || echo "npx --yes esbuild@0.24.0")}
-for f in core.js ui.js; do $ESBUILD "web/$f" --target=chrome58 --log-level=warning --outfile="build/www/$f" --allow-overwrite; done
+for f in core.js ui.js extras.js pos.js; do $ESBUILD "web/$f" --target=chrome58 --log-level=warning --outfile="build/www/$f" --allow-overwrite; done
 cp -r build/www server/web
 rm -rf android/assets && mkdir -p android/assets && cp -r build/www android/assets/www
 
