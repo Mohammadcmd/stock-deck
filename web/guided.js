@@ -17,10 +17,12 @@ function guidedAdded(it) {
   nav = []; history.replaceState({ nav }, '');
 }
 
+let gLastCount = 0;
 function renderGuided(g) {
   g.className = 'guided';
   const lines = cartLines(null), total = sumOf(lines);
   const pcs = lines.filter(l => !l.ret).reduce((s, l) => s + l.n, 0), back = lines.filter(l => l.ret).reduce((s, l) => s + l.n, 0);
+  const bump = pcs + back > gLastCount; gLastCount = pcs + back; // the sale bar gives a little hop when something's added
   const saleText = [pcs ? plural(pcs, 'item') : '', back ? `${back} coming back` : ''].filter(Boolean).join(', ');
   const payLabel = total < 0 ? `Give back ${money(-total)}` : total === 0 && lines.length ? 'Finish' : `Pay ${money(total) || '$0'}`;
   let html = `<div class="gtop">
@@ -30,7 +32,7 @@ function renderGuided(g) {
       ${lines.length ? '' : `<button class="gtool" data-gdon>${ic('sell')}Donation</button>`}
       <button class="gtool" data-gfind>${ic('scan')}Check stock</button>
     </div>
-    ${lines.length ? `<div class="gsale"><span>${esc(saleText)}</span><button class="gpay" data-gpay>${payLabel}</button></div>` : ''}
+    ${lines.length ? `<div class="gsale${bump ? ' bump' : ''}"><span>${esc(saleText)}</span><button class="gpay" data-gpay>${payLabel}</button></div>` : ''}
   </div>`;
   if (gAdded) {
     const a = gAdded;

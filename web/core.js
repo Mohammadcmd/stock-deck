@@ -66,6 +66,7 @@ let base = load('inv.base', {});              // last copy from the laptop: id -
 let baseKits = load('inv.kits', {});          // loc -> kit {name, event, active, stock{id:n}}
 let serverAliases = load('inv.aliases', {});
 let serverVersion = load('inv.version', -1);
+let serverBoot = load('inv.boot', '');
 let pending = load('inv.pending', []);       // changes not yet confirmed by the laptop
 let sess = load('inv.sess', null);           // { kind: 'count'|'pack', counts: {id: n} }
 let event = load('inv.event', null);         // { name, start, log: {id: {sold, added}} } while at an event
@@ -255,11 +256,12 @@ async function sync() {
   persist();
   try {
     const r = await net(url, { method: 'POST', timeout: 15000,
-      body: JSON.stringify({ device: deviceName, device_id: deviceId, ops: batch.map(({ locked, ...o }) => o) }) });
+      body: JSON.stringify({ device: deviceName, device_id: deviceId, have: serverBoot && serverVersion != null ? serverBoot + ':' + serverVersion : '', ops: batch.map(({ locked, ...o }) => o) }) });
     if (!r.ok) throw new Error('HTTP ' + r.status);
     const j = await r.json();
     const acked = new Set(j.acked || []);
-    const changed = acked.size > 0 || j.version !== serverVersion;
+    const changed = !j.same && (acked.size > 0 || j.version !== serverVersion || j.boot !== serverBoot);
+    if (!j.same && j.boot) { serverBoot = j.boot; save('inv.boot', serverBoot); }
     pending = pending.filter(o => !acked.has(o.op_id));
     if (changed) {
       base = {}; for (const it of j.items || []) base[it.id] = it;

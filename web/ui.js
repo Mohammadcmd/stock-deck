@@ -99,11 +99,55 @@ function render() {
   if (typeof renderCart === 'function') renderCart();
   const g = $('#grid');
   if (query.trim()) { g.className = 'searchview'; g.innerHTML = renderSearch(); return; }
-  if (typeof PAGES !== 'undefined' && PAGES[view]) { g.className = 'pageview'; PAGES[view](g); return; }
-  if (view === 'grid') { g.className = 'matrixview'; renderMatrix(g); return; }
-  if (typeof guidedOn === 'function' && guidedOn()) { renderGuided(g); return; }
-  g.className = DESK ? 'deskview' : 'deckview';
-  g.innerHTML = DESK ? renderDesk() : renderDeck();
+  const moved = screenKey() !== lastScreen; lastScreen = screenKey();
+  if (typeof PAGES !== 'undefined' && PAGES[view]) { g.className = 'pageview'; PAGES[view](g); }
+  else if (view === 'grid') { g.className = 'matrixview'; renderMatrix(g); }
+  else if (typeof guidedOn === 'function' && guidedOn()) { renderGuided(g); return; } // the guided screens animate themselves
+  else { g.className = DESK ? 'deskview' : 'deckview'; g.innerHTML = DESK ? renderDesk() : renderDeck(); }
+  if (moved && !query.trim()) enterScreen(g);
+}
+// A new screen slides in a touch; a refresh from a sync does not.
+let lastScreen = '';
+function screenKey() {
+  let g = '';
+  try { g = gridMode + '|' + gridLoc; } catch (e) { } // these come from a later file and may not exist yet
+  return view + '|' + nav.join('/') + '|' + g;
+}
+function enterScreen(el) {
+  if (REDUCED_MOTION) return;
+  el.classList.remove('enter'); void el.offsetWidth; el.classList.add('enter');
+}
+const REDUCED_MOTION = !!(window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches);
+// The sheet that just closed drops away instead of vanishing. A copy does the animation, so the
+// real one is free at once for whatever opens next.
+function sheetLeaves() {
+  if (REDUCED_MOTION) return;
+  const sh = $('#sheet'); if (!sh.firstChild) return;
+  const ghost = document.createElement('div'); ghost.className = 'modalghost'; ghost.setAttribute('aria-hidden', 'true');
+  const c = sh.cloneNode(true); c.removeAttribute('id');
+  c.querySelectorAll('[id]').forEach(e => e.removeAttribute('id')); c.querySelectorAll('video').forEach(v => v.remove());
+  c.scrollTop = sh.scrollTop;
+  ghost.appendChild(c); document.body.appendChild(ghost);
+  setTimeout(() => ghost.remove(), 200);
+}
+// A big green tick when a sale is saved, so the volunteer knows it worked without reading.
+function celebrate(title, sub) {
+  try { if (navigator.vibrate) navigator.vibrate(30); } catch (e) { }
+  if (REDUCED_MOTION) return;
+  const el = document.createElement('div'); el.className = 'cele'; el.setAttribute('aria-hidden', 'true');
+  el.innerHTML = `<span class="celeTick"><svg viewBox="0 0 52 52"><circle cx="26" cy="26" r="24"/><path d="M15 27l7 7 15-15"/></svg></span><b>${esc(title)}</b>${sub ? `<span>${esc(sub)}</span>` : ''}`;
+  document.body.appendChild(el);
+  setTimeout(() => el.remove(), 1300);
+}
+// Numbers that count up to their value (for the event summary).
+function countUp(root) {
+  if (REDUCED_MOTION) return;
+  root.querySelectorAll('[data-count]').forEach(el => {
+    const end = +el.dataset.count, cash = el.dataset.money === '1', t0 = performance.now(), dur = 650;
+    const show = v => { el.textContent = cash ? (money(v) || '$0') : String(Math.round(v)); };
+    const step = t => { const k = Math.min(1, (t - t0) / dur), e = 1 - Math.pow(1 - k, 3); show(end * e); if (k < 1) requestAnimationFrame(step); else show(end); };
+    show(0); requestAnimationFrame(step);
+  });
 }
 function renderSearch() {
   const terms = query.toLowerCase().split(/\s+/).filter(Boolean);
@@ -380,6 +424,7 @@ function openModal(draw, onClose, refresh = true) {
 }
 function closeModal() {
   stopCamera();
+  if (!$('#modal').hidden) sheetLeaves();
   sheetRefresh = null; const m = $('#modal'); m.hidden = true; m._locked = false; $('#sheet').innerHTML = '';
   const f = m._onClose; m._onClose = null; if (f) f();
 }
@@ -894,7 +939,7 @@ function openLocation(startup) {
 }
 function openEventEnd() {
   if (!atEvent()) return openLocation();
-  let step = 'sum';
+  let step = 'sum', counted = false;
   const draw = () => {
     const stock = kits[MY_KIT]?.stock || {};
     const sold = Object.entries(event.log).map(([id, v]) => ({ it: items[id], n: v.sold })).filter(x => x.it && x.n > 0).sort((a, b) => b.n - a.n || byName(a.it, b.it));
@@ -905,15 +950,16 @@ function openEventEnd() {
     const cash = m.cash || 0, card = m.card || 0, don = event.donations || 0, total = cash + card + (m.none || 0);
     if (step === 'sum') {
       $('#sheet').innerHTML = head(`How did ${event.name} go?`, `Started ${new Date(event.start).toLocaleString([], { weekday: 'short', hour: 'numeric', minute: '2-digit' })}`) + `
-        <div class="esum"><div class="ebig"><b>${soldN}</b><span>${soldN === 1 ? 'piece' : 'pieces'} sold</span></div>
-          <div><b>${money(cash) || '$0'}</b><span>cash</span></div><div><b>${money(card) || '$0'}</b><span>card</span></div>
-          <div class="etotal"><b>${money(total) || '$0'}</b><span>total</span></div></div>
+        <div class="esum${counted ? '' : ' fresh'}"><div class="ebig"><b data-count="${soldN}">${soldN}</b><span>${soldN === 1 ? 'piece' : 'pieces'} sold</span></div>
+          <div><b data-count="${cash}" data-money="1">${money(cash) || '$0'}</b><span>cash</span></div><div><b data-count="${card}" data-money="1">${money(card) || '$0'}</b><span>card</span></div>
+          <div class="etotal"><b data-count="${total}" data-money="1">${money(total) || '$0'}</b><span>total</span></div></div>
         ${sold[0] ? `<p class="ebest">Best seller: <b>${esc(tagTitle(sold[0].it))}</b>, ${sold[0].n} sold</p>` : ''}
         ${don ? `<p class="ebest">Donations: <b>${money(don)}</b> (in the total)</p>` : ''}
         <p class="muted small">Check the cash: the envelope should have ${money(cash) || '$0'} more than it started with.</p>
         ${sold.length ? `<details class="more"><summary>Everything that sold</summary><div class="rlist">${sold.map(row).join('')}</div></details>` : ''}
         <div class="row gap"><button class="btn" data-close>Stay at the event</button><button class="btn" id="packMore">Pack more</button>
         <button class="btn primary grow" id="toPutBack">Next: put things back</button></div>`;
+      if (!counted) { counted = true; countUp($('#sheet')); }
     } else {
       const groups = {};
       for (const x of left) { const k = locOf(x.it.path) || ''; (groups[k] = groups[k] || []).push(x); }

@@ -1,7 +1,7 @@
 {
-  "build": 10,
-  "version": "3.10",
-  "exe_sha256": "1be68bf83683f40f537993ab23763cb0c5d08fd2a898ec5db149bbcd0ecbeac7",
-  "apk_sha256": "9975b5549c47351c548092b4c022f39f737dd2b95ea15e02ea1abafd66dcd8fd",
-  "notes": "Laptop opens on a simple Home with 4 big buttons; extra tools tucked under More tools. Back at center now shows how the event went (cash, card, total, best seller) and where each leftover goes on the shelf."
+  "build": 11,
+  "version": "3.11",
+  "exe_sha256": "06253c32f4daf3a94fba541c122fc216d78364664409f6f241173c35599e4517",
+  "apk_sha256": "fff1c7fa3a57d26816c8572e9714252e94a202201f5013ef771b1394d6fef437",
+  "notes": "Smoother and sturdier: fixes a rare crash when several tablets sync at once, tablets download only what changed (much less WiFi use), safer saving if the power goes out, plus a big green tick when a sale is saved and smoother screen changes."
 }

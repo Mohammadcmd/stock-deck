@@ -216,6 +216,8 @@ function openCheckout(opts) {
     if (!donOnly) { cart = []; returning = false; saveCart(); }
     m._locked = false; closeModal(); commit();
     const d = don > 0 ? ` (${money(don)} donation)` : '';
+    celebrate(total < 0 ? 'Money given back' : total === 0 ? 'Swap saved' : donOnly ? 'Thank you!' : 'Sale done',
+      total < 0 ? money(-total) : total === 0 ? '' : `${money(total)} ${pay === 'cash' ? 'cash' : 'by card'}`);
     toast(total < 0 ? `Saved: gave back ${money(-total)}` : total === 0 ? 'Swap saved' :
       pay === 'cash' ? `Sale saved: ${money(total)} cash${extra.change ? `, ${money(extra.change)} change` : ''}${d}` : `Sale saved: ${money(total)} by card${d}`);
   };

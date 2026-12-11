@@ -136,7 +136,7 @@ The laptop checks this GitHub page every 6 hours. When a newer version is here, 
 
 Tablets get their update from the laptop. When it has a newer tablet app, the tablet shows **Update the app**. Tap it, then **Install** when Android asks. The first time, Android may ask you to allow Stock Deck to install apps.
 
-Laptops already on 3.5 or later update to 3.10 by themselves. Then their tablets show **Update the app**.
+Laptops already on 3.5 or later update to 3.11 by themselves. Then their tablets show **Update the app**.
 
 *One-time step:* laptops and tablets running a version older than 3.5 don't have the updater yet. Download and install this version by hand once; after that it updates itself.
 

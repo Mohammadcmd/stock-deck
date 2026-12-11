@@ -6,6 +6,8 @@ package main
 
 import (
 	"bufio"
+	"bytes"
+	"compress/gzip"
 	"embed"
 	"encoding/base64"
 	"encoding/csv"
@@ -110,11 +112,14 @@ type Store struct {
 	seen     map[string]bool
 	voided   map[string]bool
 	history  []LogLine
+	boot     string // changes each time the server starts
+	cache    []byte // the last full reply, reused until something changes
+	cacheVer int
 }
 
 func newStore(dir string) *Store {
 	return &Store{dir: dir, items: map[string]*Item{}, byPath: map[string]string{}, aliases: map[string]string{},
-		kits: map[string]*Kit{}, devices: map[string]*Device{}, photos: map[string]string{}, folders: map[string]bool{}, attrs: map[string]*Attr{}, events: map[string]*EventDef{}, tags: map[string]int{}, settings: map[string]string{}, seen: map[string]bool{}, voided: map[string]bool{}}
+		kits: map[string]*Kit{}, devices: map[string]*Device{}, photos: map[string]string{}, folders: map[string]bool{}, attrs: map[string]*Attr{}, events: map[string]*EventDef{}, tags: map[string]int{}, settings: map[string]string{}, seen: map[string]bool{}, voided: map[string]bool{}, boot: strconv.FormatInt(time.Now().UnixNano(), 36), cacheVer: -1}
 }
 
 func key(p []string) string   { return strings.Join(p, SEP) }
@@ -582,11 +587,7 @@ func (s *Store) saveState() error {
 	if err != nil {
 		return err
 	}
-	tmp := s.statePath() + ".tmp"
-	if err := os.WriteFile(tmp, b, 0o644); err != nil {
-		return err
-	}
-	return os.Rename(tmp, s.statePath())
+	return writeFileSafely(s.statePath(), b)
 }
 
 func (s *Store) appendLog(lines []LogLine) error {
@@ -651,15 +652,37 @@ type SyncReq struct {
 	Device   string            `json:"device"`
 	DeviceID string            `json:"device_id"`
 	Ops      []json.RawMessage `json:"ops"`
+	Have     string            `json:"have"` // "boot:version" the tablet already has
 }
 
-func (s *Store) state() map[string]any {
-	sn := s.snapshot()
-	return map[string]any{"items": sn.Items, "aliases": sn.Aliases, "kits": sn.Kits, "devices": sn.Devices, "photos": sn.Photos, "folders": sn.Folders, "attrs": sn.Attrs, "events": sn.Events, "tags": sn.Tags, "settings": sn.Settings,
-		"version": sn.Version, "server_time": now(), "build": buildNum(), "apk_build": buildNum()}
+// stateBody is everything a tablet needs, as JSON. It is built once per version and
+// reused, so tablets checking in every few seconds cost almost nothing. Call with s.mu held.
+func (s *Store) stateBody() []byte {
+	if s.cache == nil || s.cacheVer != s.version {
+		sn := s.snapshot()
+		b, _ := json.Marshal(map[string]any{"items": sn.Items, "aliases": sn.Aliases, "kits": sn.Kits, "photos": sn.Photos, "folders": sn.Folders, "attrs": sn.Attrs, "events": sn.Events, "tags": sn.Tags, "settings": sn.Settings,
+			"version": sn.Version, "boot": s.boot, "build": buildNum(), "apk_build": buildNum()})
+		s.cache, s.cacheVer = b, s.version
+	}
+	return s.cache
 }
 
-func (s *Store) sync(req SyncReq) (map[string]any, error) {
+// reply joins the per-request fields (acked, server_time, devices) to the cached state.
+// It returns finished bytes, so nothing is read from the store after the lock is let go.
+func (s *Store) reply(extra map[string]any) []byte {
+	extra["server_time"] = now()
+	extra["devices"] = s.devices
+	head, _ := json.Marshal(extra)
+	body := s.stateBody()
+	out := make([]byte, 0, len(head)+len(body)+1)
+	out = append(out, head[:len(head)-1]...)
+	out = append(out, ',')
+	return append(out, body[1:]...)
+}
+
+func (s *Store) have() string { return s.boot + ":" + strconv.Itoa(s.version) }
+
+func (s *Store) sync(req SyncReq) ([]byte, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	t := now()
@@ -719,9 +742,13 @@ func (s *Store) sync(req SyncReq) (map[string]any, error) {
 			return nil, err
 		}
 	}
-	out := s.state()
-	out["acked"] = acked
-	return out, nil
+	if len(lines) == 0 && len(acked) == 0 && req.Have != "" && req.Have == s.have() {
+		// The tablet already has everything: a short "nothing new" instead of the whole inventory.
+		b, _ := json.Marshal(map[string]any{"same": true, "acked": acked, "version": s.version, "boot": s.boot,
+			"server_time": now(), "build": buildNum(), "apk_build": buildNum()})
+		return b, nil
+	}
+	return s.reply(map[string]any{"acked": acked}), nil
 }
 
 func (s *Store) exportCSV(w io.Writer) {
@@ -780,6 +807,45 @@ func lanIPs() []string {
 		return out[i] < out[j]
 	})
 	return out
+}
+
+// writeBytes sends JSON, squeezed with gzip when it is big and the tablet can take it.
+func writeBytes(w http.ResponseWriter, r *http.Request, code int, b []byte) {
+	w.Header().Set("Content-Type", "application/json")
+	w.Header().Set("Cache-Control", "no-store")
+	if len(b) > 2048 && strings.Contains(r.Header.Get("Accept-Encoding"), "gzip") {
+		var buf bytes.Buffer
+		zw, _ := gzip.NewWriterLevel(&buf, gzip.BestSpeed)
+		zw.Write(b)
+		zw.Close()
+		w.Header().Set("Content-Encoding", "gzip")
+		w.Header().Set("Vary", "Accept-Encoding")
+		w.WriteHeader(code)
+		w.Write(buf.Bytes())
+		return
+	}
+	w.WriteHeader(code)
+	w.Write(b)
+}
+
+// writeFileSafely never leaves a half-written file behind, even if the power goes out.
+func writeFileSafely(path string, b []byte) error {
+	tmp := path + ".tmp"
+	f, err := os.Create(tmp)
+	if err != nil {
+		return err
+	}
+	if _, err := f.Write(b); err != nil {
+		f.Close()
+		os.Remove(tmp)
+		return err
+	}
+	f.Sync()
+	if err := f.Close(); err != nil {
+		os.Remove(tmp)
+		return err
+	}
+	return os.Rename(tmp, path)
 }
 
 func writeJSON(w http.ResponseWriter, code int, v any) {
@@ -924,8 +990,9 @@ func main() {
 	})
 	mux.HandleFunc("/api/state", func(w http.ResponseWriter, r *http.Request) {
 		st.mu.Lock()
-		defer st.mu.Unlock()
-		writeJSON(w, 200, st.state())
+		b := st.reply(map[string]any{})
+		st.mu.Unlock()
+		writeBytes(w, r, 200, b)
 	})
 	mux.HandleFunc("/api/sync", func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != http.MethodPost {
@@ -942,13 +1009,13 @@ func main() {
 			writeJSON(w, 500, map[string]string{"error": err.Error()})
 			return
 		}
-		writeJSON(w, 200, out)
+		writeBytes(w, r, 200, out)
 	})
 	mux.HandleFunc("/api/report", func(w http.ResponseWriter, r *http.Request) {
 		st.mu.Lock()
-		out := st.report()
+		out, _ := json.Marshal(st.report()) // turned into bytes while nothing can change it
 		st.mu.Unlock()
-		writeJSON(w, 200, out)
+		writeBytes(w, r, 200, out)
 	})
 	mux.HandleFunc("/api/history", func(w http.ResponseWriter, r *http.Request) {
 		limit, _ := strconv.Atoi(r.URL.Query().Get("limit"))
@@ -992,7 +1059,7 @@ func main() {
 			writeJSON(w, 400, map[string]string{"error": "bad image data"})
 			return
 		}
-		if err := os.WriteFile(filepath.Join(photoDir, req.ID+".jpg"), b, 0o644); err != nil {
+		if err := writeFileSafely(filepath.Join(photoDir, req.ID+".jpg"), b); err != nil {
 			writeJSON(w, 500, map[string]string{"error": err.Error()})
 			return
 		}
@@ -1154,7 +1221,8 @@ func main() {
 	if openWindow {
 		go func() { time.Sleep(500 * time.Millisecond); openAppWindow(appURL) }()
 	}
-	if err := http.Serve(ln, cors(mux)); err != nil {
+	srv := &http.Server{Handler: cors(mux), ReadHeaderTimeout: 10 * time.Second, ReadTimeout: 2 * time.Minute, WriteTimeout: 5 * time.Minute, IdleTimeout: 90 * time.Second}
+	if err := srv.Serve(ln); err != nil {
 		if upd.Restarting() {
 			select {} // the updater exits this copy once the new one is starting
 		}
