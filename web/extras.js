@@ -119,7 +119,7 @@ function printTags() {
 // ---------- planned events ----------
 const todayStr = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
 const fmtDate = s => { if (!s) return ''; const [y, m, d] = s.split('-').map(Number); return new Date(y, m - 1, d).toLocaleDateString([], { weekday: 'short', month: 'short', day: 'numeric', year: 'numeric' }); };
-function eventList() { return Object.values(events).filter(e => !e.deleted).sort((a, b) => (a.date || '').localeCompare(b.date || '')); }
+function eventList() { return Object.values(events).filter(e => !e.deleted).sort((a, b) => (a.date || '').localeCompare(b.date || '') || (a.created || 9e12) - (b.created || 9e12) || (a.name || '').localeCompare(b.name || '')); }
 PAGES.events = g => {
   const today = todayStr(), all = eventList();
   const rep = {}; (report && report.events || []).forEach(r => { rep[r.id] = r; });

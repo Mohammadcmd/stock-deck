@@ -73,7 +73,7 @@ function cartClick(e) {
 function openCheckout() {
   const lines = cartLines(); if (!lines.length) return;
   const total = cartTotal();
-  let step = 'choose', given = '', shot = null;
+  let step = 'choose', given = '', shot = null, cardPhase = 'qr';
   const m = $('#modal'), sheet = $('#sheet');
   const summary = () => `<div class="cosum">${lines.map(l => `<div><span>${l.n} × ${esc(l.name)}</span><span>${l.price == null ? 'no price' : money(l.sum)}</span></div>`).join('')}<div class="cototal"><span>Total</span><b>${money(total) || '$0'}</b></div></div>`;
   const draw = () => {
@@ -83,28 +83,35 @@ function openCheckout() {
         <div class="paychoice"><button class="btn paycash" id="payCash">Cash</button><button class="btn paycard" id="payCard">Card</button></div>
         <button class="btn wide" id="coCancel">Back to the sale</button>`;
     } else if (step === 'cash') {
-      const g = parseFloat(given), ok = !isNaN(g) && g >= total, change = ok ? Math.round((g - total) * 100) / 100 : null;
+      const g = parseFloat(given), tooMuch = !isNaN(g) && g > total + 1000, ok = !isNaN(g) && g >= total && !tooMuch, change = ok ? Math.round((g - total) * 100) / 100 : null;
       const quick = [...new Set([total, Math.ceil(total / 5) * 5, Math.ceil(total / 10) * 10, Math.ceil(total / 20) * 20, 50, 100].filter(v => v >= total))].slice(0, 5);
       sheet.innerHTML = `<div class="sh-head"><h2>Cash: ${money(total) || '$0'}</h2></div>
         <label for="given">Cash they gave you</label>
         <div class="setrow big"><span class="dollar big">$</span><input id="given" inputmode="decimal" value="${esc(given)}" placeholder="0"></div>
         <div class="chips">${quick.map(v => `<button class="chip" data-given="${v}">${v === total ? 'Exact ' : ''}${money(v)}</button>`).join('')}</div>
-        <div class="change ${ok ? 'ok' : ''}">${ok ? `Give back <b>${money(change) || '$0'}</b>` : given ? `That's less than ${money(total)}` : 'Type the amount they handed you'}</div>
+        <div class="change ${ok ? 'ok' : ''}">${ok ? `Give back <b>${money(change) || '$0'}</b>` : tooMuch ? `That's more than $1,000 over. Check the amount` : given ? `That's less than ${money(total)}` : 'Type the amount they handed you'}</div>
         <div class="row gap"><button class="btn" id="coBack">Back</button><button class="btn primary grow" id="cashDone" ${ok ? '' : 'disabled'}>Cash received. Finish sale</button></div>`;
       const i = $('#given'); i.focus(); i.setSelectionRange(i.value.length, i.value.length);
-    } else if (step === 'card') {
+    } else if (step === 'card' && cardPhase === 'qr') {
+      // Step 1: just the code, big, so their phone can read it from across the table.
       let qr = '';
-      try { const q = qrcode(0, 'M'); q.addData(cardLink()); q.make(); qr = q.createSvgTag({ cellSize: 6, margin: 2, scalable: true }); } catch (e) { qr = `<p>${esc(cardLink())}</p>`; }
+      try { const q = qrcode(0, 'M'); q.addData(cardLink()); q.make(); qr = q.createSvgTag({ cellSize: 8, margin: 2, scalable: true }); } catch (e) { qr = `<p>${esc(cardLink())}</p>`; }
       sheet.innerHTML = `<div class="sh-head"><h2>Card: ${money(total) || '$0'}</h2></div>
-        <div class="cardpay"><div class="qr">${qr}</div>
-          <ol class="steps"><li>Have them scan this code with their phone camera.</li><li>They pay <b>${money(total) || '$0'}</b> on Givebutter.</li><li>When their phone shows the payment went through, take a photo of that screen.</li></ol></div>
+        <div class="bigqr">${qr}</div>
+        <p class="qrsay">Scan with your phone camera and pay <b>${money(total) || '$0'}</b></p>
+        <button class="btn primary wide shutter" id="cardPaid">${ic('camera')}They paid. Take a photo of their phone</button>
+        <div class="row gap"><button class="btn" id="coBack">Pay another way</button><button class="btn danger" id="coAbort">Cancel this payment</button></div>`;
+    } else if (step === 'card') {
+      // Step 2: photo of the payment confirmation on their phone.
+      sheet.innerHTML = `<div class="sh-head"><h2>Card: ${money(total) || '$0'}</h2></div>
+        <p>Take a photo of the screen on their phone that shows the payment went through.</p>
         ${shot ? `<img class="pv proof" src="${shot}" alt="Payment confirmation">
           <div class="row gap"><button class="btn" id="proofRetake">Retake photo</button><button class="btn primary grow" id="cardDone">Payment confirmed. Finish sale</button></div>` : `
-          <div class="camwrap"><video id="pcam" autoplay playsinline muted></video><p id="camMsg"></p></div>
-          <button class="btn primary wide shutter" id="proofShoot">${ic('camera')}Take a photo of their confirmation</button>
+          <div class="camwrap short"><video id="pcam" autoplay playsinline muted></video><p id="camMsg"></p></div>
+          <button class="btn primary wide shutter" id="proofShoot">${ic('camera')}Take the photo</button>
           <label class="btn file wide">Choose a picture instead<input type="file" id="proofFile" accept="image/*" hidden></label>`}
-        <div class="row gap"><button class="btn" id="coBack">Pay another way</button><button class="btn danger" id="coAbort">Cancel this payment</button></div>
-        <p class="muted small">The sale can't finish until there's a photo of their confirmation.</p>`;
+        <div class="row gap"><button class="btn" id="showQr">Show the code again</button><button class="btn danger" id="coAbort">Cancel this payment</button></div>
+        ${shot ? '' : '<p class="muted small">The sale can\'t finish until there\'s a photo of their confirmation.</p>'}`;
       if (!shot) startPhotoCam();
     }
   };
@@ -132,12 +139,14 @@ function openCheckout() {
   sheet.onclick = e => {
     const id = (e.target.closest('button') || {}).id || e.target.id;
     if (id === 'payCash') { step = 'cash'; draw(); }
-    if (id === 'payCard') { step = 'card'; shot = null; draw(); }
+    if (id === 'payCard') { step = 'card'; cardPhase = 'qr'; shot = null; draw(); }
+    if (id === 'cardPaid') { cardPhase = 'photo'; draw(); }
+    if (id === 'showQr') { stopCamera(); cardPhase = 'qr'; draw(); }
     if (id === 'coBack') { stopCamera(); step = 'choose'; draw(); }
     if (id === 'coCancel') { m._locked = false; closeModal(); }
     if (id === 'coAbort' && confirm("Cancel this card payment? Only do this if they didn't pay. The items stay in the sale.")) { stopCamera(); m._locked = false; closeModal(); }
     const gq = e.target.closest('[data-given]'); if (gq) { given = gq.dataset.given; draw(); }
-    if (id === 'cashDone') { const g = parseFloat(given); finish('cash', { given: g, change: Math.round((g - total) * 100) / 100 }); }
+    if (id === 'cashDone') { const g = parseFloat(given); if (!(g >= total) || g > total + 1000) { toast(g > total ? "That's more than $1,000 over the total. Check the amount they gave you" : 'Type the cash they gave you'); return; } finish('cash', { given: g, change: Math.round((g - total) * 100) / 100 }); }
     if (id === 'proofShoot') { const v = $('#pcam'); if (!v || !v.videoWidth) { toast('The camera is still starting'); return; } shot = resizeTo(v, v.videoWidth, v.videoHeight, 1000); stopCamera(); draw(); }
     if (id === 'proofRetake') { shot = null; draw(); }
     if (id === 'cardDone') { if (!shot) { toast('Take a photo of their confirmation first'); return; } finish('card', { shot }); }

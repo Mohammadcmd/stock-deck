@@ -1,7 +1,7 @@
 {
-  "build": 5,
-  "version": "3.5",
-  "exe_sha256": "171bf6bd527ff9153c90a1c66e10d3fae4d5b0e3954c36f43340742aa30e49af",
-  "apk_sha256": "bdb263f539ee850e280d815ea0d8ea5c4a589f1e70a35b891651727ac1bc350f",
-  "notes": "Edits in the Google Sheet now come back into Stock Deck. Delete buttons, an easy Back button, pull down to refresh, and automatic updates."
+  "build": 6,
+  "version": "3.6",
+  "exe_sha256": "c26dbdc506aabccbb0598009b528959b78912cca6e116566cd3f0697e6c13a10",
+  "apk_sha256": "ca909b2330e28c927e26e25a57f9a8012548c9cdce2ca6c07d6f7cde00a8ffe1",
+  "notes": "Tablets open on the event picker with Make event and Inventory. Folders inside folders, and Move into another folder. New events go at the end of the Google Sheet. Card payments show a big QR code first, then the camera."
 }

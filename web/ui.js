@@ -363,11 +363,11 @@ function openModal(draw, onClose, refresh = true) {
   stopCamera();
   const sh = $('#sheet');
   delete sh.dataset.for; sh.onclick = sh.oninput = sh.onchange = sh.onkeydown = null;
-  sheetRefresh = refresh ? draw : null; $('#modal').hidden = false; $('#modal')._onClose = onClose; draw();
+  sheetRefresh = refresh ? draw : null; $('#modal')._locked = false; $('#modal').hidden = false; $('#modal')._onClose = onClose; draw();
 }
 function closeModal() {
   stopCamera();
-  sheetRefresh = null; const m = $('#modal'); m.hidden = true; $('#sheet').innerHTML = '';
+  sheetRefresh = null; const m = $('#modal'); m.hidden = true; m._locked = false; $('#sheet').innerHTML = '';
   const f = m._onClose; m._onClose = null; if (f) f();
 }
 $('#modal').addEventListener('click', e => { if ($('#modal')._locked) return; if (e.target.id === 'modal' || e.target.closest('[data-close]')) closeModal(); });
@@ -432,9 +432,10 @@ async function startPhotoCam() {
   if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) return noCam('No camera here. Choose a picture instead.');
   try {
     stopCamera();
-    camStream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'environment', width: { ideal: 1280 }, height: { ideal: 960 } } });
-    if (!$('#pcam')) { stopCamera(); return; }
-    v.srcObject = camStream; await v.play();
+    const s = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'environment', width: { ideal: 1280 }, height: { ideal: 960 } } });
+    if (!v || !document.body.contains(v)) { s.getTracks().forEach(t => t.stop()); return; } // that screen is gone
+    stopCamera(); camStream = s;
+    v.srcObject = s; await v.play();
   } catch (e) { noCam("The camera isn't available. Allow camera access for Stock Deck in the tablet's settings, or choose a picture instead."); }
 }
 
@@ -465,9 +466,10 @@ function openItem(id) {
          <div class="adjrow"><span class="adjlbl">Receive</span><div class="adj">${[1, 5, 10].map(n => `<button class="adjbtn pos" data-d="${n}">+${n}</button>`).join('')}</div></div>`}
       <div class="setrow"><input id="setN" type="number" inputmode="numeric" placeholder="${atEvent() ? 'How many you have right now' : 'The exact number on the shelf'}"><button class="btn" id="setBtn">Set</button></div>
       ${atEvent() ? `<div class="setrow"><input id="packN" type="number" inputmode="numeric" placeholder="Brought more from the center? How many"><button class="btn" id="packBtn">Add</button></div>` : ''}
-      <details class="more"><summary>Rename or barcode</summary>
+      <details class="more"><summary>${sized ? 'Rename or barcode' : 'Rename, move or barcode'}</summary>
         <label for="renameIn">Name</label><div class="setrow"><input id="renameIn" value="${esc(last(it.path))}"><button class="btn" id="renameBtn">Rename</button></div>
         <label for="bcIn">Barcode or ISBN</label><div class="setrow"><input id="bcIn" value="${esc(it.barcode)}" placeholder="Scan or type"><button class="btn" id="bcBtn">Save barcode</button></div>
+        ${sized ? '' : moveHTML(it.path)}
       </details>
       <button class="btn danger wide delitem" id="delBtn">${ic('trash')}Delete ${esc(sized ? `size ${last(it.path)}` : last(it.path))}</button>`;
   }, () => { delete sheet.dataset.for; });
@@ -496,6 +498,11 @@ function openItem(id) {
       push({ type: 'upsert', id, path: np }); delete sheet.dataset.for; commit(); toast('Renamed');
     }
     if (e.target.id === 'bcBtn') { push({ type: 'upsert', id, path: it.path, barcode: $('#bcIn').value.trim() }); commit(); toast('Barcode saved'); }
+    if (e.target.id === 'mvBtn') {
+      const to = moveTarget(it.path); if (!to) return;
+      if (byPath.has(key(to)) && byPath.get(key(to)) !== id && !confirm(`${last(to.slice(0, -1))} already has ${last(to)}. Combine them into one? Their counts are added together, and the one already there keeps its barcode, price and photo.`)) return;
+      push({ type: 'upsert', id, path: to }); delete sheet.dataset.for; commit(); closeModal(); navigate(to.slice(0, -1)); toast(`Moved into ${last(to.slice(0, -1))}`); return;
+    }
     if (e.target.id === 'delBtn' && confirm(`Delete ${it.path.join(' / ')} from the inventory? This can't be undone.`)) { push({ type: 'delete', id }); commit(); closeModal(); toast('Deleted'); }
   };
   sheet.onkeydown = e => { if (e.key !== 'Enter') return; const map = { setN: 'setBtn', bcIn: 'bcBtn', renameIn: 'renameBtn', packN: 'packBtn' }; if (map[e.target.id]) $('#' + map[e.target.id]).click(); };
@@ -662,6 +669,7 @@ function openFolderMenu() {
       <div class="metarow"><button class="metabtn" id="fPrice">${ownPrice(path) != null ? 'Price ' + money(ownPrice(path)) : design ? 'Set the price' : 'Set one price for everything in here'}</button><button class="metabtn" id="fLoc">${locOf(path) ? 'Spot ' + esc(locOf(path)) : 'Set a spot, like 3A'}</button><button class="metabtn" id="fTags">Print stickers for everything here</button></div>
       <label for="fRename">Rename</label>
       <div class="setrow"><input id="fRename" value="${esc(last(path))}"><button class="btn" id="fRenameBtn">Rename</button></div>
+      ${moveHTML(path)}
       <button class="btn danger wide" id="fDel">Delete ${esc(last(path))} and everything in it (${plural(n, 'item')})</button>`;
   });
   $('#sheet').onclick = e => {
@@ -679,6 +687,14 @@ function openFolderMenu() {
       save('inv.drafts', [...drafts]);
       closeModal(); nav = to; history.replaceState({ nav }, ''); commit(); toast('Renamed');
     }
+    if (e.target.id === 'mvBtn') {
+      const to = moveTarget(path); if (!to) return;
+      if (Object.values(items).some(i => startsWith(i.path, to)) && !confirm(`${last(to.slice(0, -1))} already has ${last(to)}. Combine them into one? Their counts are added together, and the one already there keeps its barcode, price and photo.`)) return;
+      push({ type: 'rename_prefix', from: path, to });
+      for (const d of [...drafts]) { const p = d.split(SEP); if (startsWith(p, path)) { drafts.delete(d); drafts.add(key(to.concat(p.slice(path.length)))); } }
+      save('inv.drafts', [...drafts]);
+      closeModal(); commit(); navigate(to.slice(0, -1)); toast(`Moved into ${last(to.slice(0, -1))}`);
+    }
     if (e.target.id === 'fDel' && confirm(`Delete ${path.join(' / ')} and all ${n} items inside? This can't be undone.`)) {
       push({ type: 'delete_prefix', path });
       for (const d of [...drafts]) if (startsWith(d.split(SEP), path)) drafts.delete(d);
@@ -686,6 +702,29 @@ function openFolderMenu() {
       closeModal(); navigate(path.slice(0, -1)); commit(); toast('Deleted');
     }
   };
+}
+
+// ---------- moving a folder, design or item into another folder ----------
+function folderPaths() {
+  const seen = new Map();
+  for (const it of Object.values(items)) for (let i = 1; i < it.path.length; i++) { const p = it.path.slice(0, i); seen.set(key(p), p); }
+  return [...seen.values()].filter(p => !isDesignPath(p)).sort((a, b) => a.join(' / ').localeCompare(b.join(' / ')));
+}
+function moveHTML(path) {
+  const opts = folderPaths().filter(p => !startsWith(p, path));
+  return `<label for="mvTo">Move into another folder</label>
+    <div class="setrow"><select id="mvTo"><option value="">Choose a folder…</option>${opts.map(p => `<option value="${encP(p)}">${esc(p.join(' / '))}</option>`).join('')}</select></div>
+    <div class="setrow"><input id="mvNew" placeholder="Or make a new folder inside it, like PACC shirts"><button class="btn" id="mvBtn">Move</button></div>`;
+}
+function moveTarget(path) {
+  const sel = $('#mvTo').value, nw = $('#mvNew').value.trim();
+  let dest = sel ? decP(sel) : path.slice(0, -1);
+  if (nw) dest = dest.concat(nw);
+  if (!sel && !nw) { toast('Choose a folder, or type a new folder name'); return null; }
+  const to = dest.concat(last(path));
+  if (key(to) === key(path)) { toast("It's already there"); return null; }
+  if (startsWith(dest, path)) { toast("Can't move a folder into itself"); return null; }
+  return to;
 }
 
 // ---------- tap sessions: receive, take out, count, pack ----------
@@ -784,32 +823,51 @@ function openReview() {
 }
 
 // ---------- events ----------
-function openLocation() {
+// Every event today (however many), then the next 8 coming up.
+function pickerEvents(today) { const all = eventList(); return all.filter(e => e.date === today).concat(all.filter(e => e.date > today).slice(0, 8)); }
+function openLocation(startup) {
   if (atEvent()) return openEventEnd();
-  openModal(() => {
+  let making = false;
+  const draw = () => {
+    const typed = $('#evName') ? $('#evName').value : '';
     const today = todayStr();
-    const soon = eventList().filter(e => e.date >= today).slice(0, 8);
-    $('#sheet').innerHTML = head('Which event is this tablet going to?') + `
-      <p>Pick the event, then tap each piece you put in the box. Those pieces move from the center to this tablet. You don't need WiFi at the event.</p>
-      <div class="evpick">${soon.map(e => `<button class="evopt ${e.date === today ? 'today' : ''}" data-eid="${e.id}"><b>${esc(e.name)}</b><span>${e.date === today ? 'Today' : esc(fmtDate(e.date))}</span></button>`).join('') || '<p class="muted">No events are planned. Plan them on the laptop under Events, or make one for today below.</p>'}</div>
-      <details class="more"><summary>Not on the list? Make one for today</summary>
-        <div class="setrow"><input id="evName" placeholder="Event name, e.g. Clifton fair"><button class="btn" id="startEvent">Start</button></div></details>
-      <button class="btn wide" data-close>Stay at the center</button>`;
-  }, null, false);
+    const soon = pickerEvents(today);
+    $('#sheet').innerHTML = head('What event is this for?') + `
+      <p class="muted">Pick the event, then tap each piece you put in the box. You don't need WiFi at the event.</p>
+      <div class="evpick">${soon.map(e => `<button class="evopt ${e.date === today ? 'today' : ''}" data-eid="${e.id}"><b>${esc(e.name)}</b><span>${e.date === today ? 'Today' : esc(fmtDate(e.date))}</span></button>`).join('') || '<p class="muted">No events planned yet. Tap Make event to start one for today.</p>'}</div>
+      ${making ? `<div class="setrow mkev"><input id="evName" placeholder="Event name, e.g. Clifton fair" autocomplete="off"><button class="btn primary" id="startEvent">Start</button></div>` : ''}
+      <div class="evsmall"><button class="btn small" id="mkEvent">${ic('plus')}Make event</button><button class="btn small" id="toInv">${ic('grid')}Inventory</button></div>`;
+    if (startup) $$('#sheet .sh-head [data-close]').forEach(x => x.remove());
+    if (making && typed) $('#evName').value = typed;
+    if (making) setTimeout(() => $('#evName') && $('#evName').focus(), 50);
+  };
+  openModal(draw, null, false);
+  // New events from a sync: redraw only the list, so a name being typed (and the keyboard) stay put.
+  sheetRefresh = () => {
+    const box = $('#sheet .evpick'); if (!box) return;
+    const today = todayStr(), soon = pickerEvents(today);
+    box.innerHTML = soon.map(e => `<button class="evopt ${e.date === today ? 'today' : ''}" data-eid="${e.id}"><b>${esc(e.name)}</b><span>${e.date === today ? 'Today' : esc(fmtDate(e.date))}</span></button>`).join('') || '<p class="muted">No events planned yet. Tap Make event to start one for today.</p>';
+  };
+  $('#modal')._locked = !!startup;
   const start = (eid, name) => {
     if (sess) { sess = null; saveSess(); }
     event = { name, eid, start: Date.now(), log: {} }; save('inv.event', event);
     push({ type: 'kit_info', loc: MY_KIT, name: deviceName, event: name, eid, active: true, started: event.start });
-    closeModal(); commit(); navigate([]); startSess('pack');
+    $('#modal')._locked = false; closeModal(); commit(); navigate([]); startSess('pack');
   };
   $('#sheet').onclick = e => {
     const o = e.target.closest('[data-eid]'); if (o) { const ev = events[o.dataset.eid]; start(ev.id, ev.name); return; }
-    if (e.target.id === 'startEvent') {
+    const b = e.target.closest('button'); const id = b && b.id;
+    if (id === 'mkEvent') { making = !making; draw(); return; }
+    if (id === 'toInv') { invChosen = true; try { sessionStorage.setItem('sd.inv', '1'); } catch (er) { } $('#modal')._locked = false; closeModal(); view = 'browse'; navigate([]); return; }
+    if (id === 'startEvent') {
       const name = $('#evName').value.trim(); if (!name) { toast('Type the event name'); return; }
+      if (findBarcode(name) || /^SD[0-9A-Z]{6}$/i.test(name) || /^\d{8,}$/.test(name)) { $('#evName').value = ''; toast('That was a barcode. Type the event name, then tap Start'); return; }
       const eid = 'e' + uid().slice(-10);
       push({ type: 'event_def', eid, name, date: todayStr() }); start(eid, name);
     }
   };
+  $('#sheet').onkeydown = e => { if (e.key === 'Enter' && e.target.id === 'evName') $('#startEvent').click(); };
 }
 function openEventEnd() {
   if (!atEvent()) return openLocation();
@@ -835,7 +893,7 @@ function openEventEnd() {
       for (const [id, n] of Object.entries(kits[MY_KIT]?.stock || {})) if (items[id] && n !== 0) push({ type: 'move', id, n, from: MY_KIT, to: 'center', eid: event.eid });
       push({ type: 'kit_info', loc: MY_KIT, active: false });
       const name = event.name;
-      event = null; save('inv.event', null); quickSell = false; save('inv.quickSell', false);
+      event = null; save('inv.event', null); quickSell = false; save('inv.quickSell', false); invChosen = true; try { sessionStorage.setItem('sd.inv', '1'); } catch (er) { }
       if (sess && sess.kind === 'pack') { sess = null; saveSess(); }
       closeModal(); commit(); navigate([]);
       toast(`${name} is finished. Leftovers are back in center stock.`);
@@ -867,6 +925,7 @@ function stopCamera() {
 }
 function handleCode(code, src) {
   code = String(code).trim(); if (!code) return;
+  if ($('#modal')._locked && !$('#modal').hidden) { toast("Finish what's on the screen first"); return; }
   if (src === 'cam' && code === lastCode && Date.now() - lastCodeAt < 2000) return;
   lastCode = code; lastCodeAt = Date.now();
   const it = findBarcode(code);
@@ -920,6 +979,29 @@ async function startScanCamera() {
     }
   } catch (err) { toast("The camera couldn't open. Allow camera access for Stock Deck in the tablet's settings."); v.hidden = true; $('#camBtn').hidden = false; }
 }
+// A scanner types fast and ends with Enter. On a locked screen (checkout, the startup event
+// picker) a scan that lands in a text box is thrown away instead of being typed and submitted.
+let burst = [], burstFrom = '';
+document.addEventListener('keydown', e => {
+  const tag = (e.target.tagName || '').toLowerCase();
+  if (tag !== 'input' && tag !== 'textarea') return;
+  const m = $('#modal');
+  if (!m._locked || m.hidden) { burst = []; return; }
+  const t = Date.now();
+  if (e.key === 'Enter') {
+    const fast = burst.length >= 6 && t - burst[burst.length - 1] < 80 && burst.every((x, i) => i === 0 || x - burst[i - 1] < 40);
+    if (fast) {
+      e.preventDefault(); e.stopImmediatePropagation();
+      const box = (e.target.id && document.getElementById(e.target.id)) || e.target;
+      box.value = burstFrom; box.dispatchEvent(new Event('input', { bubbles: true }));
+      toast("Finish what's on the screen first");
+    }
+    burst = []; return;
+  }
+  if (e.key.length !== 1) return;
+  if (!burst.length || t - burst[burst.length - 1] > 80) { burst = []; burstFrom = e.target.value; }
+  burst.push(t);
+}, true);
 let wedge = '', wedgeAt = 0;
 document.addEventListener('keydown', e => {
   const tag = (e.target.tagName || '').toLowerCase();
@@ -968,18 +1050,20 @@ function interpret(rows) {
   }
   return { recs: [...agg.values()], cols: pcols.map(i => hasHeader ? rows[0][i] : 'column ' + (i + 1)), qtyCol: qi >= 0 ? (hasHeader ? rows[0][qi] : 'the last column') : null, bcCol: bi >= 0 ? rows[0][bi] : null };
 }
-const TEMPLATE = `category,subcategory,item,size,qty,price,location,barcode
-Clothes,Shirts,Black logo tee,S,12,15,3A,
-Clothes,Shirts,Black logo tee,M,20,15,3A,
-Clothes,Shirts,Black logo tee,L,15,15,3A,
-Clothes,Shirts,Black logo tee,XL,6,15,3A,
-Clothes,Sweaters,Grey hoodie,M,10,25,3B,
-Clothes,Sweaters,Grey hoodie,L,7,25,3B,
-Toys,Board Games,Monopoly,,2,20,4A,
-Toys,Board Games,Uno,,5,8,4A,
-Toys,Stuffed Animals,Teddy bear,,9,12,4B,
-Books,Fiction,Charlotte's Web,,4,9,5A,9780064400558
-Books,Non-fiction,The Way Things Work,,1,18,5B,
+const TEMPLATE = `category,subcategory,folder,item,size,qty,price,location,barcode
+Clothes,Shirts,PACC shirts,Black logo tee,S,12,15,3A,
+Clothes,Shirts,PACC shirts,Black logo tee,M,20,15,3A,
+Clothes,Shirts,PACC shirts,Black logo tee,L,15,15,3A,
+Clothes,Shirts,PACC shirts,Black logo tee,XL,6,15,3A,
+Clothes,Shirts,Specialty shirts,Tie-dye tee,M,4,20,3C,
+Clothes,Shirts,Specialty shirts,Tie-dye tee,L,3,20,3C,
+Clothes,Sweaters,,Grey hoodie,M,10,25,3B,
+Clothes,Sweaters,,Grey hoodie,L,7,25,3B,
+Toys,Board Games,,Monopoly,,2,20,4A,
+Toys,Board Games,,Uno,,5,8,4A,
+Toys,Stuffed Animals,,Teddy bear,,9,12,4B,
+Books,Fiction,,Charlotte's Web,,4,9,5A,9780064400558
+Books,Non-fiction,,The Way Things Work,,1,18,5B,
 `;
 function download(name, text) {
   if (NATIVE) { NATIVE.share(name, text); return; }
@@ -988,11 +1072,14 @@ function download(name, text) {
 }
 function exportCSV() {
   const list = Object.values(items).sort(byName);
-  const depth = Math.max(4, ...list.map(i => i.path.length));
-  const names = ['category', 'subcategory', 'item', 'size'].concat(Array.from({ length: depth - 4 }, (_, i) => 'level' + (i + 5)));
+  // Same columns as the template: category, subcategory, folder (folder 2, …), item, size.
+  const split = p => p.length >= 3 && isSize(last(p)) ? [p.slice(0, -2), p[p.length - 2], last(p)] : [p.slice(0, -1), last(p) || '', ''];
+  const folders = Math.max(1, ...list.map(it => split(it.path)[0].length - 2));
+  const names = ['category', 'subcategory', 'folder'].concat(Array.from({ length: folders - 1 }, (_, i) => 'folder ' + (i + 2)), 'item', 'size');
+  const cells = p => { const [pre, item, size] = split(p); const c = Array(2 + folders).fill(''); pre.forEach((v, i) => { c[i] = v; }); return c.concat(item, size); };
   const q = s => /[",\n]/.test(s) ? `"${String(s).replace(/"/g, '""')}"` : s;
-  const lines = [names.concat('qty', 'price', 'location', 'at_events', 'barcode').join(',')].concat(list.map(it => it.path.concat(Array(depth - it.path.length).fill('')).map(q).concat(it.qty, priceOf(it.path) ?? '', q(locOf(it.path)), awayQty(it.id), q(it.barcode || '')).join(',')));
-  download(`inventory-${new Date().toISOString().slice(0, 10)}.csv`, lines.join('\n') + '\n');
+  const lines = [names.concat('qty', 'price', 'location', 'at_events', 'barcode').join(',')].concat(list.map(it => cells(it.path).map(q).concat(it.qty, priceOf(it.path) ?? '', q(locOf(it.path)), awayQty(it.id), q(it.barcode || '')).join(',')));
+  download(`inventory-${todayStr()}.csv`, lines.join('\n') + '\n');
 }
 function openTemplate() {
   openModal(() => {
@@ -1016,9 +1103,9 @@ function openImport() {
   let mode = 'add', parsed = null;
   const draw = () => {
     $('#sheet').innerHTML = head('Import a list') + `
-      <p>Choose a CSV file, or copy rows from Excel or Google Sheets and paste them below. Use the same columns as the <button class="linkbtn" id="tplLink">template</button>: category, subcategory, item, size, qty, price, location, barcode. Leave size empty for books, games and toys.</p>
+      <p>Choose a CSV file, or copy rows from Excel or Google Sheets and paste them below. Use the same columns as the <button class="linkbtn" id="tplLink">template</button>: category, subcategory, folder, item, size, qty, price, location, barcode. Folder is for a folder inside the subcategory, like PACC shirts; leave it empty if you don't need one. Leave size empty for books, games and toys. Need more levels? Add more columns before item.</p>
       <label class="btn file">Choose a file<input type="file" id="fileIn" accept=".csv,.txt,.tsv,text/csv,text/plain,text/comma-separated-values" hidden></label>
-      <textarea id="csvIn" rows="7" placeholder="category,subcategory,item,size,qty,barcode&#10;Clothes,Shirts,Black logo tee,M,20,&#10;Toys,Board Games,Monopoly,,2,"></textarea>
+      <textarea id="csvIn" rows="7" placeholder="category,subcategory,folder,item,size,qty,price&#10;Clothes,Shirts,PACC shirts,Black logo tee,M,20,15&#10;Toys,Board Games,,Monopoly,,2,20"></textarea>
       <p class="q">What should the numbers do?</p>
       <div class="seg three"><button data-mode="add" class="${mode === 'add' ? 'on' : ''}">Add to stock<small>A new shipment</small></button>
       <button data-mode="remove" class="${mode === 'remove' ? 'on' : ''}">Take out<small>Sold or given away</small></button>
@@ -1038,7 +1125,7 @@ function openImport() {
   };
   openModal(draw, null, false);
   $('#sheet').oninput = e => { if (e.target.id === 'csvIn') preview(); };
-  $('#sheet').onchange = async e => { if (e.target.id === 'fileIn' && e.target.files[0]) { $('#csvIn').value = (await e.target.files[0].text()).replace(/^﻿/, ''); preview(); } };
+  $('#sheet').onchange = async e => { if (e.target.id === 'fileIn' && e.target.files[0]) { $('#csvIn').value = (await readText(e.target.files[0])).replace(/^﻿/, ''); preview(); } };
   $('#sheet').onclick = e => {
     if (e.target.id === 'tplLink') { openTemplate(); return; }
     const m = e.target.closest('[data-mode]');
@@ -1128,7 +1215,7 @@ function openSetup(first) {
     settings.server = url; save('inv.settings', settings);
     msg.textContent = 'Downloading the inventory and photos…';
     await sync(); await downloadPhotos();
-    closeModal(); toast(`Connected. ${plural(Object.keys(items).length, 'item')} downloaded.`);
+    closeModal(); toast(`Connected. ${plural(Object.keys(items).length, 'item')} downloaded.`); if (typeof maybeAskEvent === 'function') setTimeout(maybeAskEvent, 300);
   };
   $('#sheet').onkeydown = e => { if (e.key === 'Enter') $('#srvConnect').click(); };
 }

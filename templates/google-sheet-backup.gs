@@ -28,12 +28,19 @@ function doPost(e) {
     var ss = SpreadsheetApp.getActiveSpreadsheet();
     if (data.action === 'pull') {
       // The laptop asks every 30 seconds. Nothing edited: answer right away.
-      if (!props.getProperty('STOCKDECK_DIRTY')) return reply({ ok: true, dirty: false });
+      var mark = props.getProperty('STOCKDECK_DIRTY');
+      if (!mark) return reply({ ok: true, dirty: false });
       var inv = ss.getSheetByName('Inventory');
       var vals = inv ? inv.getDataRange().getDisplayValues() : [];
-      props.deleteProperty('STOCKDECK_DIRTY');
-      if (vals.length < 1) return reply({ ok: true, dirty: false });
-      return reply({ ok: true, dirty: true, header: vals[0], rows: vals.slice(1) });
+      if (vals.length < 1) { props.deleteProperty('STOCKDECK_DIRTY'); return reply({ ok: true, dirty: false }); }
+      // The edits stay marked until the laptop says it has them (below), so nothing is lost
+      // if this answer never arrives.
+      return reply({ ok: true, dirty: true, mark: mark, header: vals[0], rows: vals.slice(1) });
+    }
+    if (data.action === 'ack') {
+      // The laptop has these edits. Forget them, unless someone edited again since.
+      if (props.getProperty('STOCKDECK_DIRTY') === data.mark) props.deleteProperty('STOCKDECK_DIRTY');
+      return reply({ ok: true });
     }
     // Edits the laptop hasn't picked up yet: don't write over them. The laptop pulls, then sends again.
     if (props.getProperty('STOCKDECK_DIRTY')) return reply({ ok: false, dirty: true });
@@ -45,13 +52,18 @@ function doPost(e) {
     if (oldInv && oldInv.getLastRow() > 1) {
       var old = oldInv.getDataRange().getDisplayValues();
       var oh = old[0].map(function (h) { return String(h).toLowerCase(); });
-      if (oh.join('|') === data.inventory.header.join('|')) {
-        var qc = oh.indexOf('qty'), ic = oh.indexOf('id');
+      var qc = oh.indexOf('qty'), ic = oh.indexOf('id');
+      if (qc >= 0) {
         old.slice(1).forEach(function (r) {
-          if (r[ic] === '' && r[qc] === '' && r.some(function (v) { return v !== ''; })) partial.push(r);
+          if ((ic < 0 || r[ic] === '') && r[qc] === '' && r.some(function (v) { return v !== ''; })) {
+            // Same column names line up; if the columns changed, cells follow their column name.
+            partial.push(data.inventory.header.map(function (h) { var i = oh.indexOf(String(h).toLowerCase()); return i >= 0 ? r[i] : ''; }));
+          }
         });
       }
     }
+    // Last check right before writing: an edit that came in meanwhile is brought in first.
+    if (props.getProperty('STOCKDECK_DIRTY')) return reply({ ok: false, dirty: true });
     writeTab(ss, 'Inventory', data.inventory, 'You can edit qty, price and location here, or add a row at the bottom (fill in qty last). Stock Deck picks it up in about 30 seconds. ' + note);
     var invSh = ss.getSheetByName('Inventory');
     var idCol = data.inventory.header.length;
@@ -71,7 +83,7 @@ function doPost(e) {
     (data.eventTabs || []).forEach(function (ev) {
       var name = ev.title.substring(0, 90);
       keep[name] = true;
-      var sh = ss.getSheetByName(name) || ss.insertSheet(name);
+      var sh = ss.getSheetByName(name) || ss.insertSheet(name, ss.getSheets().length); // new event tabs go at the end
       sh.clearContents();
       sh.getRange(1, 1, ev.summary.length, 2).setValues(ev.summary.map(function (r) { return [r[0], r[1] === null ? '' : r[1]]; }));
       sh.getRange(1, 1, ev.summary.length, 1).setFontWeight('bold');
@@ -118,8 +130,8 @@ function doPost(e) {
 // laptop picks the change up. (Changes the laptop writes don't trigger this.)
 function onEdit(e) {
   try {
-    if (e && e.range && e.range.getSheet().getName() === 'Inventory' && e.range.getRow() > 1) {
-      PropertiesService.getScriptProperties().setProperty('STOCKDECK_DIRTY', String(Date.now()));
+    if (e && e.range && e.range.getSheet().getName() === 'Inventory' && e.range.getLastRow() > 1) {
+      PropertiesService.getScriptProperties().setProperty('STOCKDECK_DIRTY', Date.now() + '-' + Math.random()); // a new mark for every edit
     }
   } catch (err) {}
 }
@@ -128,7 +140,13 @@ function fit(r, width) { r = r.slice(0, width); while (r.length < width) r.push(
 
 function writeTab(ss, name, table, note) {
   if (!table) return;
-  var sh = ss.getSheetByName(name) || ss.insertSheet(name);
+  var sh = ss.getSheetByName(name);
+  if (!sh) {
+    // Keep the event tabs last: a new regular tab goes before the first event tab.
+    var all = ss.getSheets(), at = all.length;
+    for (var i = 0; i < all.length; i++) if (all[i].getName().indexOf('Event 2') === 0) { at = i; break; }
+    sh = ss.insertSheet(name, at);
+  }
   var width = table.header.length;
   var rows = [table.header].concat(table.rows.map(function (r) { return fit(r, width); }));
   sh.clearContents();

@@ -211,7 +211,7 @@ ul.plain, ol.steps { padding-left: 20px; margin: 6px 0 12px; } ul.plain li, ol.s
 .adjbtn:active { transform: scale(.95); }
 .btn.sell { height: 76px; font: 700 32px var(--cond); background: var(--red); color: #fff; margin-top: 16px; }
 .setrow { display: flex; margin: 10px 0; } .setrow > * + * { margin-left: 8px; }
-.sheet input:not([type=checkbox]):not([type=file]), .sheet textarea { flex: 1; min-width: 0; width: 100%; height: 48px; border-radius: 6px; border: 1px solid var(--line); background: var(--board); color: var(--ink); padding: 0 12px; font-size: 17px; }
+.sheet input:not([type=checkbox]):not([type=file]), .sheet textarea, .sheet select { flex: 1; min-width: 0; width: 100%; height: 48px; border-radius: 6px; border: 1px solid var(--line); background: var(--board); color: var(--ink); padding: 0 12px; font-size: 17px; }
 .sheet textarea { height: auto; padding: 10px 12px; margin: 8px 0; font: 14px/1.4 Consolas, 'Roboto Mono', monospace; }
 .setrow.big input { height: 70px !important; font: 700 40px var(--cond) !important; text-align: center; } .setrow.big .btn { height: 70px; min-width: 76px; font-size: 28px; }
 label { display: block; color: var(--muted); font-size: 14px; font-weight: 600; margin: 14px 0 6px; }
@@ -325,6 +325,7 @@ details.more { margin-top: 14px; border-top: 1px solid var(--line); padding-top:
   .card .art { height: 0; padding-bottom: 100%; }
   .card.size .art, .card.bin .art { padding-bottom: 75%; }
   .camwrap { height: 0; padding-bottom: 75%; }
+  .camwrap.short { height: 36vh; max-height: 340px; padding-bottom: 0; }
   .camwrap video { position: absolute; top: 0; left: 0; }
 }
 
@@ -470,3 +471,30 @@ body.selling #main { margin-right: 340px; }
 .updchip { margin-right: 10px; padding: 6px 12px; border-radius: 16px; background: var(--yellow); color: var(--paper-ink); font: 600 15px var(--body); }
 .statusbox.warn { border-left-color: var(--yellow); background: rgba(242,193,78,.12); }
 .statusbox .btn { margin-top: 10px; align-self: flex-start; }
+.evsmall { display: flex; gap: 10px; justify-content: flex-end; margin-top: 16px; }
+.evsmall .btn.small { display: inline-flex; align-items: center; gap: 6px; }
+.evsmall .ic { width: 16px; height: 16px; }
+.mkev { margin-top: 6px; }
+.bigqr { display: flex; justify-content: center; margin: 6px 0 10px; }
+.bigqr svg { display: block; width: 440px; height: 440px; max-width: 100%; background: #fff; padding: 14px; border-radius: 8px; }
+@media (max-height: 760px) { .bigqr svg { width: 340px; height: 340px; } }
+@media (max-height: 600px) { .bigqr svg { width: 260px; height: 260px; } }
+.qrsay { text-align: center; font-size: 19px; margin: 0 0 14px; }
+.qrsay b { font: 700 24px var(--cond); }
+
+/* checkout camera: short enough that the buttons under it stay on screen */
+.camwrap.short { aspect-ratio: auto; height: 36vh; max-height: 340px; }
+/* toasts never block taps on what's under them (their own button still works) */
+#toast { pointer-events: none; }
+#toast .btn { pointer-events: auto; }
+.evpick > p { grid-column: 1 / -1; }
+/* short tablet screens (like 1024x600): a tighter side rail so Event and Menu stay on screen */
+@media (max-height: 700px) {
+  .deck #side { padding: 6px 6px; }
+  .rail-logo { margin: 2px 0 6px; }
+  .rail { padding: 5px 2px 4px; margin-bottom: 1px; }
+  .rail .ic { width: 22px; height: 22px; }
+  .rail small { margin-top: 3px; font-size: 13px; }
+  .railgap { min-height: 4px; }
+  .rail.on::before { top: 8px; bottom: 8px; }
+}

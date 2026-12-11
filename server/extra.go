@@ -19,11 +19,12 @@ type Attr struct {
 }
 
 type EventDef struct {
-	ID      string `json:"id"`
-	Name    string `json:"name"`
-	Date    string `json:"date"` // YYYY-MM-DD
-	Notes   string `json:"notes,omitempty"`
-	Deleted bool   `json:"deleted,omitempty"`
+	ID      string  `json:"id"`
+	Name    string  `json:"name"`
+	Date    string  `json:"date"` // YYYY-MM-DD
+	Notes   string  `json:"notes,omitempty"`
+	Deleted bool    `json:"deleted,omitempty"`
+	Created float64 `json:"created,omitempty"` // when it was made, to keep the sheet in order
 }
 
 // One line of movement history used for reports.
@@ -147,7 +148,11 @@ func (s *Store) applyExtra(o Op, t float64) (string, error) {
 		}
 		e := s.events[id]
 		if e == nil {
-			e = &EventDef{ID: id}
+			made := t // when it was made: the device's own clock, so a batch synced later keeps its order
+			if ts, ok := o["ts"].(float64); ok && ts > 0 {
+				made = ts / 1000
+			}
+			e = &EventDef{ID: id, Created: made}
 			s.events[id] = e
 		}
 		if o.has("name") {

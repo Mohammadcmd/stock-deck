@@ -415,6 +415,11 @@ function isLeafLevel(path) {
 // ---------- tree helpers ----------
 const SIZE_ORDER = ['NB', 'PREEMIE', '0-3M', '3M', '3-6M', '6M', '6-9M', '6-12M', '9M', '12M', '12-18M', '18M', '18-24M', '24M',
   '2T', '3T', '4T', '5T', 'YXS', 'YS', 'YM', 'YL', 'YXL', 'XXS', 'XS', 'S', 'M', 'L', 'XL', 'XXL', '2XL', '3XL', 'XXXL', '4XL', '5XL', 'OS', 'ONE SIZE'];
+// Older tablets (Chrome before 76) have no File.text().
+function readText(f) {
+  if (f.text) return f.text();
+  return new Promise((res, rej) => { const r = new FileReader(); r.onload = () => res(r.result); r.onerror = () => rej(r.error); r.readAsText(f); });
+}
 const isSize = n => SIZE_ORDER.includes(n.toUpperCase()) || /^\d{1,2}(\.5)?$/.test(n) || /^\d{1,2}-\d{1,2}m?$/i.test(n) || /^\d{1,2}T$/i.test(n);
 function cmpName(a, b) {
   const ia = SIZE_ORDER.indexOf(a.toUpperCase()), ib = SIZE_ORDER.indexOf(b.toUpperCase());

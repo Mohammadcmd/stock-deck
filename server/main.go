@@ -727,32 +727,26 @@ func (s *Store) exportCSV(w io.Writer) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	list := make([]*Item, 0, len(s.items))
-	depth := 4
 	for _, it := range s.items {
 		list = append(list, it)
-		if len(it.Path) > depth {
-			depth = len(it.Path)
-		}
 	}
 	sort.Slice(list, func(i, j int) bool {
 		return strings.ToLower(label(list[i].Path)) < strings.ToLower(label(list[j].Path))
 	})
 	cw := csv.NewWriter(w)
-	head := []string{"category", "subcategory", "item", "size"}
-	for i := 5; i <= depth; i++ {
-		head = append(head, fmt.Sprintf("level%d", i))
-	}
-	cw.Write(append(head, "qty", "at_events", "barcode"))
+	folders := folderCols(list)
+	cw.Write(append(pathHeader(folders), "qty", "price", "location", "at_events", "barcode"))
 	for _, it := range list {
-		row := append([]string{}, it.Path...)
-		for len(row) < depth {
-			row = append(row, "")
-		}
+		row := pathCells(it.Path, folders)
 		away := 0
 		for _, k := range s.kits {
 			away += k.Stock[it.ID]
 		}
-		cw.Write(append(row, strconv.Itoa(it.Qty), strconv.Itoa(away), it.Barcode))
+		price := ""
+		if p, ok := s.priceOf(it.Path); ok {
+			price = strconv.FormatFloat(p, 'f', -1, 64)
+		}
+		cw.Write(append(row, strconv.Itoa(it.Qty), price, s.locOf(it.Path), strconv.Itoa(away), it.Barcode))
 	}
 	cw.Flush()
 }

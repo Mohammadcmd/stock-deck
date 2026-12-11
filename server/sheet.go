@@ -17,6 +17,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"regexp"
 	"sort"
 	"strconv"
 	"strings"
@@ -40,6 +41,7 @@ type Sheet struct {
 	changedV int
 	changeAt time.Time
 	kick     chan bool
+	run      sync.Mutex          // only one push or pull talks to the sheet at a time
 	last     map[string]SheetRow // what the Inventory tab showed after the last good push
 	lastPull time.Time
 	pulled   int // edits brought in from the sheet, for the status line
@@ -107,29 +109,23 @@ func cellRow(cols ...any) []any { return cols }
 // payload builds the rows for the sheet tabs (called with the store locked).
 func (s *Store) sheetPayload() map[string]any {
 	list := make([]*Item, 0, len(s.items))
-	depth := 4
 	for _, it := range s.items {
 		list = append(list, it)
-		if len(it.Path) > depth {
-			depth = len(it.Path)
-		}
 	}
 	sort.Slice(list, func(i, j int) bool {
 		return strings.ToLower(label(list[i].Path)) < strings.ToLower(label(list[j].Path))
 	})
-	head := []any{"category", "subcategory", "item", "size"}
-	for i := 5; i <= depth; i++ {
-		head = append(head, fmt.Sprintf("level%d", i))
+	folders := folderCols(list)
+	head := []any{}
+	for _, h := range pathHeader(folders) {
+		head = append(head, h)
 	}
 	head = append(head, "qty", "at_events", "barcode", "price", "location", "id")
 	rows := [][]any{}
 	for _, it := range list {
-		row := make([]any, 0, depth+3)
-		for _, v := range it.Path {
+		row := make([]any, 0, folders+12)
+		for _, v := range pathCells(it.Path, folders) {
 			row = append(row, v)
-		}
-		for len(row) < depth {
-			row = append(row, "")
 		}
 		away := 0
 		for _, k := range s.kits {
@@ -201,7 +197,25 @@ func (s *Store) sheetPayload() map[string]any {
 	}
 	evRowsSum := [][]any{}
 	evTabs := []map[string]any{}
-	for _, e := range s.eventReports() {
+	evList := s.eventReports()
+	// In the sheet, in date order with the latest last, so a new event lands at the bottom of the
+	// Events tab (events on the same day stay in the order they were made).
+	made := func(id string) float64 {
+		if d := s.events[id]; d != nil {
+			return d.Created
+		}
+		return 0
+	}
+	sort.SliceStable(evList, func(i, j int) bool {
+		if evList[i].Date != evList[j].Date {
+			return evList[i].Date < evList[j].Date
+		}
+		if made(evList[i].ID) != made(evList[j].ID) {
+			return made(evList[i].ID) < made(evList[j].ID)
+		}
+		return evList[i].Name < evList[j].Name
+	})
+	for _, e := range evList {
 		evRowsSum = append(evRowsSum, cellRow(e.Date, e.Name, strings.Join(e.Tablets, ", "), e.Packed, e.Sold, e.Returned, e.Cash, e.Card, e.Total, e.Best, ""))
 		items := [][]any{}
 		for _, it := range e.Items {
@@ -327,28 +341,39 @@ func (sh *Sheet) loop(st *Store) {
 		case <-sh.kick:
 		}
 		sh.mu.Lock()
-		url, pushed, lastOK, lastTry := sh.cfg.URL, sh.pushedV, sh.lastOK, sh.lastTry
+		url := sh.cfg.URL
 		sh.mu.Unlock()
 		if url == "" {
 			continue
 		}
-		st.mu.Lock()
-		v := st.version
-		st.mu.Unlock()
-		if v != sh.changedV {
-			sh.changedV, sh.changeAt = v, time.Now()
+		sh.run.Lock()
+		sh.tick(st)
+		sh.run.Unlock()
+	}
+}
+
+// tick is one round of the loop: bring in sheet edits every 30 seconds, and push when due.
+// Called with sh.run held.
+func (sh *Sheet) tick(st *Store) {
+	sh.mu.Lock()
+	pushed, lastOK, lastTry := sh.pushedV, sh.lastOK, sh.lastTry
+	sh.mu.Unlock()
+	st.mu.Lock()
+	v := st.version
+	st.mu.Unlock()
+	if v != sh.changedV {
+		sh.changedV, sh.changeAt = v, time.Now()
+	}
+	pulledNow := false
+	if time.Since(sh.lastPull) > pullEvery {
+		sh.lastPull = time.Now()
+		if n, err := sh.pull(st); err == nil && n > 0 {
+			pulledNow = true
 		}
-		pulledNow := false
-		if time.Since(sh.lastPull) > pullEvery {
-			sh.lastPull = time.Now()
-			if n, err := sh.pull(st); err == nil && n > 0 {
-				pulledNow = true
-			}
-		}
-		due := (v != pushed && time.Since(sh.changeAt) > 10*time.Second) || time.Since(lastOK) > 10*time.Minute || pulledNow
-		if due && time.Since(lastTry) > 30*time.Second || (due && v != pushed && time.Since(lastTry) > 10*time.Second) || pulledNow {
-			sh.pushOrPull(st)
-		}
+	}
+	due := (v != pushed && time.Since(sh.changeAt) > 10*time.Second) || time.Since(lastOK) > 10*time.Minute || pulledNow
+	if due && time.Since(lastTry) > 30*time.Second || (due && v != pushed && time.Since(lastTry) > 10*time.Second) || pulledNow {
+		sh.pushOrPullLocked(st)
 	}
 }
 
@@ -370,7 +395,14 @@ func cellStr(v any) string {
 }
 
 // pushOrPull pushes; if the sheet has edits we haven't seen, it brings them in and pushes again.
+// It waits for any push or pull already running, so two never overlap.
 func (sh *Sheet) pushOrPull(st *Store) error {
+	sh.run.Lock()
+	defer sh.run.Unlock()
+	return sh.pushOrPullLocked(st)
+}
+
+func (sh *Sheet) pushOrPullLocked(st *Store) error {
 	err := sh.push(st)
 	if err == errSheetDirty {
 		sh.lastPull = time.Now()
@@ -423,7 +455,9 @@ func randID() string {
 
 // pull asks the sheet for edits people made in the Inventory tab and applies them:
 // a changed qty adds or takes away the difference (so sales made in the meantime aren't lost),
-// a changed price or location is saved on that item, and a new row with no id becomes a new item.
+// a changed price or location is saved on the item (on the design, for a size), and a new row
+// with no id becomes a new item. Afterwards it tells the sheet which edits it has, so the sheet
+// only forgets them once they're safely in Stock Deck. Call with sh.run held.
 // Returns how many changes it made.
 func (sh *Sheet) pull(st *Store) (int, error) {
 	sh.mu.Lock()
@@ -443,6 +477,7 @@ func (sh *Sheet) pull(st *Store) (int, error) {
 	var res struct {
 		OK     bool       `json:"ok"`
 		Dirty  bool       `json:"dirty"`
+		Mark   string     `json:"mark"` // which edits these rows include (newer scripts)
 		Header []string   `json:"header"`
 		Rows   [][]string `json:"rows"`
 		Error  string     `json:"error"`
@@ -471,6 +506,15 @@ func (sh *Sheet) pull(st *Store) (int, error) {
 		}
 		return strings.TrimSpace(row[i]), true
 	}
+	rowPath := func(row []string) []string {
+		path := []string{}
+		for i := 0; i < qi && i < len(row); i++ {
+			if v := strings.TrimSpace(row[i]); v != "" {
+				path = append(path, v)
+			}
+		}
+		return path
+	}
 	ts := float64(time.Now().UnixMilli())
 	ops := []json.RawMessage{}
 	add := func(o map[string]any) {
@@ -479,9 +523,36 @@ func (sh *Sheet) pull(st *Store) (int, error) {
 		raw, _ := json.Marshal(o)
 		ops = append(ops, raw)
 	}
+	seenNow := map[string]SheetRow{}
 	st.mu.Lock()
-	for _, row := range res.Rows {
+	// A copied row carries the hidden id too. For each id, the row whose name still matches the
+	// item is the original; every other row with that id is treated as a new row.
+	orig := map[string]int{}
+	for i, row := range res.Rows {
 		id, _ := get(row, "id")
+		if id == "" {
+			continue
+		}
+		it := st.items[st.resolve(id)]
+		j, have := orig[id]
+		if !have {
+			orig[id] = i
+		} else if it != nil && key(rowPath(row)) == key(it.Path) && key(rowPath(res.Rows[j])) != key(it.Path) {
+			orig[id] = i
+		}
+	}
+	codes := map[string]bool{}
+	for _, it := range st.items {
+		if it.Barcode != "" {
+			codes[it.Barcode] = true
+		}
+	}
+	newPaths := map[string]bool{}
+	for i, row := range res.Rows {
+		id, _ := get(row, "id")
+		if id != "" && orig[id] != i {
+			id = "" // a copy of another row
+		}
 		if id != "" {
 			rid := st.resolve(id)
 			it := st.items[rid]
@@ -490,18 +561,34 @@ func (sh *Sheet) pull(st *Store) (int, error) {
 				continue // deleted in Stock Deck, or not something we wrote
 			}
 			qs, _ := get(row, "qty")
+			pNow, _ := get(row, "price")
+			lNow, _ := get(row, "location")
+			now := SheetRow{Qty: prev.Qty, Price: pNow, Loc: lNow}
+			if q, ok := parseQty(qs); ok {
+				now.Qty = q
+			}
+			seenNow[id] = now
 			if q, ok := parseQty(qs); ok && q != prev.Qty {
 				add(map[string]any{"type": "delta", "id": rid, "n": q - prev.Qty, "loc": "center", "fix": true, "sheet": true})
 			}
+			target := attrTarget(it.Path)
+			own := st.attrs[key(it.Path)] // a size's own price or spot, left over from 3.5
+			sized := key(target) != key(it.Path)
 			if p, ok := get(row, "price"); ok && !samePrice(p, prev.Price) {
 				if v, ok := parsePrice(p); ok {
-					add(map[string]any{"type": "attr", "path": it.Path, "price": v})
+					add(map[string]any{"type": "attr", "path": target, "price": v})
 				} else if p == "" {
+					add(map[string]any{"type": "attr", "path": target, "price": nil})
+				}
+				if sized && own != nil && own.Price != nil {
 					add(map[string]any{"type": "attr", "path": it.Path, "price": nil})
 				}
 			}
 			if l, ok := get(row, "location"); ok && !strings.EqualFold(l, prev.Loc) {
-				add(map[string]any{"type": "attr", "path": it.Path, "loc": l})
+				add(map[string]any{"type": "attr", "path": target, "loc": l})
+				if sized && own != nil && own.Loc != "" {
+					add(map[string]any{"type": "attr", "path": it.Path, "loc": ""})
+				}
 			}
 			continue
 		}
@@ -510,20 +597,22 @@ func (sh *Sheet) pull(st *Store) (int, error) {
 		if qs, _ := get(row, "qty"); qs == "" {
 			continue
 		}
-		path := []string{}
-		for i := 0; i < qi && i < len(row); i++ {
-			if v := strings.TrimSpace(row[i]); v != "" {
-				path = append(path, v)
-			}
-		}
+		path := rowPath(row)
 		if len(path) < 2 {
 			continue
 		}
-		if _, exists := st.byPath[key(path)]; exists {
+		if _, exists := st.byPath[key(path)]; exists || newPaths[key(path)] {
 			continue // already in Stock Deck; change its own row instead
 		}
+		newPaths[key(path)] = true
 		nid := randID()
 		bc, _ := get(row, "barcode")
+		if codes[bc] {
+			bc = "" // that barcode belongs to another item (the row was copied); this one gets its own
+		}
+		if bc != "" {
+			codes[bc] = true
+		}
 		add(map[string]any{"type": "upsert", "id": nid, "path": path, "barcode": bc})
 		qs, _ := get(row, "qty")
 		if q, ok := parseQty(qs); ok && q > 0 {
@@ -531,24 +620,125 @@ func (sh *Sheet) pull(st *Store) (int, error) {
 		}
 		if p, ok := get(row, "price"); ok {
 			if v, ok := parsePrice(p); ok {
-				add(map[string]any{"type": "attr", "path": path, "price": v})
+				add(map[string]any{"type": "attr", "path": attrTarget(path), "price": v})
 			}
 		}
 		if l, ok := get(row, "location"); ok && l != "" {
-			add(map[string]any{"type": "attr", "path": path, "loc": l})
+			add(map[string]any{"type": "attr", "path": attrTarget(path), "loc": l})
 		}
 	}
 	st.mu.Unlock()
-	if len(ops) == 0 {
-		return 0, nil
+	if len(ops) > 0 {
+		if _, err := st.sync(SyncReq{Device: "Google Sheet", Ops: ops}); err != nil {
+			return 0, err
+		}
 	}
-	if _, err := st.sync(SyncReq{Device: "Google Sheet", Ops: ops}); err != nil {
-		return 0, err
-	}
+	// The sheet now shows these values and Stock Deck has them too. Remember that, so if the
+	// push that follows is held back (someone edited again), the next pull only brings in new edits.
 	sh.mu.Lock()
-	sh.pulled += len(ops)
-	sh.pulledAt = time.Now()
+	merged := make(map[string]SheetRow, len(sh.last)+len(seenNow))
+	for id, r := range sh.last {
+		merged[id] = r
+	}
+	for id, r := range seenNow {
+		merged[id] = r
+	}
+	sh.last = merged // a new map: never change one that something else may be reading
+	lb, _ := json.Marshal(sh.last)
+	os.WriteFile(filepath.Join(sh.dir, "sheet-last.json"), lb, 0o600)
+	if len(ops) > 0 {
+		sh.pulled += len(ops)
+		sh.pulledAt = time.Now()
+	}
 	sh.mu.Unlock()
-	log.Printf("Google Sheet: brought in %d edits", len(ops))
+	// Now the sheet may forget these edits. If this message is lost, the edits stay marked,
+	// the next push is held back, and the next pull finds nothing new to apply.
+	if res.Mark != "" {
+		ab, _ := json.Marshal(map[string]any{"key": cfg.Key, "action": "ack", "mark": res.Mark})
+		if ar, err := c.Post(cfg.URL, "application/json", bytes.NewReader(ab)); err == nil {
+			io.Copy(io.Discard, io.LimitReader(ar.Body, 1<<16))
+			ar.Body.Close()
+		}
+	}
+	if len(ops) > 0 {
+		log.Printf("Google Sheet: brought in %d edits", len(ops))
+	}
 	return len(ops), nil
+}
+
+// ---------- path columns, laid out like the import template ----------
+// category, subcategory, folder (folder 2, …), item, size. A path's last part goes in "size"
+// when it looks like a size; the part before it is the item; everything above that fills
+// category, subcategory and the folder columns from the left.
+
+var sizeNames = func() map[string]bool {
+	m := map[string]bool{}
+	for _, n := range []string{"NB", "PREEMIE", "0-3M", "3M", "3-6M", "6M", "6-9M", "6-12M", "9M", "12M", "12-18M", "18M", "18-24M", "24M",
+		"2T", "3T", "4T", "5T", "YXS", "YS", "YM", "YL", "YXL", "XXS", "XS", "S", "M", "L", "XL", "XXL", "2XL", "3XL", "XXXL", "4XL", "5XL", "OS", "ONE SIZE"} {
+		m[n] = true
+	}
+	return m
+}()
+var (
+	reSizeNum   = regexp.MustCompile(`^\d{1,2}(\.5)?$`)
+	reSizeRange = regexp.MustCompile(`(?i)^\d{1,2}-\d{1,2}m?$`)
+	reSizeT     = regexp.MustCompile(`(?i)^\d{1,2}T$`)
+)
+
+// isSizeName matches the tablet app's isSize (web/core.js).
+func isSizeName(n string) bool {
+	return sizeNames[strings.ToUpper(n)] || reSizeNum.MatchString(n) || reSizeRange.MatchString(n) || reSizeT.MatchString(n)
+}
+
+// splitPath returns the folders above the item, the item's name and its size ("" if none).
+func splitPath(p []string) (pre []string, item, size string) {
+	if len(p) >= 3 && isSizeName(p[len(p)-1]) {
+		return p[:len(p)-2], p[len(p)-2], p[len(p)-1]
+	}
+	if len(p) == 0 {
+		return nil, "", ""
+	}
+	return p[:len(p)-1], p[len(p)-1], ""
+}
+
+// attrTarget is where a price or spot is kept: on the design for a size (sizes share one price),
+// on the item itself otherwise. The app and the import do the same.
+func attrTarget(p []string) []string {
+	if len(p) >= 3 && isSizeName(p[len(p)-1]) {
+		return p[:len(p)-1]
+	}
+	return p
+}
+
+// folderCols is how many folder columns are needed (at least one, like the template).
+func folderCols(list []*Item) int {
+	n := 1
+	for _, it := range list {
+		pre, _, _ := splitPath(it.Path)
+		if len(pre)-2 > n {
+			n = len(pre) - 2
+		}
+	}
+	return n
+}
+
+func pathHeader(folders int) []string {
+	h := []string{"category", "subcategory", "folder"}
+	for i := 2; i <= folders; i++ {
+		h = append(h, fmt.Sprintf("folder %d", i))
+	}
+	return append(h, "item", "size")
+}
+
+func pathCells(p []string, folders int) []string {
+	pre, item, size := splitPath(p)
+	cells := make([]string, 2+folders)
+	for i, v := range pre {
+		if i < len(cells) {
+			cells[i] = v
+		} else { // deeper than the columns allow (can't happen: folderCols counts every item)
+			cells[len(cells)-1] += " / " + v
+		}
+	}
+	return append(cells, item, size)
 }
