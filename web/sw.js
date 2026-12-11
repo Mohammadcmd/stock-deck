@@ -1,6 +1,6 @@
 // Keeps the app itself on the tablet so it opens even with no WiFi.
-const CACHE = 'stockdeck-v3';
-const SHELL = ['./', 'index.html', 'core.js', 'ui.js', 'style.css', 'manifest.json', 'icon.svg', 'zxing.min.js'];
+const CACHE = 'stockdeck-v4';
+const SHELL = ['./', 'index.html', 'core.js', 'ui.js', 'style.css', 'manifest.json', 'icon.svg', 'zxing.min.js', 'icon-192.png', 'fonts/barlow-latin-400-normal.woff2', 'fonts/barlow-latin-500-normal.woff2', 'fonts/barlow-latin-600-normal.woff2', 'fonts/barlow-condensed-latin-600-normal.woff2', 'fonts/barlow-condensed-latin-700-normal.woff2'];
 
 self.addEventListener('install', e => {
   e.waitUntil(caches.open(CACHE).then(c => c.addAll(SHELL)).then(() => self.skipWaiting()));

@@ -15,7 +15,7 @@ const last = p => p[p.length - 1];
 const startsWith = (p, pre) => pre.length <= p.length && pre.every((s, i) => p[i] === s);
 const cleanPath = p => (Array.isArray(p) ? p : []).map(s => String(s).trim().slice(0, 120)).filter(Boolean).slice(0, 8);
 const vibrate = ms => { try { navigator.vibrate && navigator.vibrate(ms); } catch { } };
-const plural = (n, w) => `${n} ${w}${n === 1 ? '' : 's'}`;
+const plural = (n, w, many) => `${n} ${n === 1 ? w : (many || w + 's')}`;
 const encP = p => encodeURIComponent(JSON.stringify(p));
 const decP = s => JSON.parse(decodeURIComponent(s));
 const byName = (a, b) => a.path.join(' ').localeCompare(b.path.join(' '), undefined, { numeric: true, sensitivity: 'base' });
@@ -47,7 +47,7 @@ function net(url, opts = {}) {
     netCbs[id] = (code, text, err) => {
       clearTimeout(timer);
       if (!code) return rej(new Error(err || 'network error'));
-      res({ ok: code >= 200 && code < 300, status: code, json: async () => JSON.parse(text) });
+      res({ ok: code >= 200 && code < 300, status: code, json: async () => JSON.parse(text), text: async () => text });
     };
     NATIVE.request(id, opts.method || 'GET', url, opts.body == null ? null : opts.body, timeout);
   });
@@ -71,7 +71,9 @@ let sess = load('inv.sess', null);           // { kind: 'count'|'pack', counts: 
 let event = load('inv.event', null);         // { name, start, log: {id: {sold, added}} } while at an event
 let drafts = new Set(load('inv.drafts', [])); // empty folders made on this device
 let lastSync = load('inv.lastSync', 0);
-let basePhotos = load('inv.photos', {});       // path key -> photo id (from the laptop)
+let basePhotos = load('inv.photos', {});
+let baseFolders = load('inv.folders', {});      // path key -> items in here have sizes (true/false)
+let folders = {};       // path key -> photo id (from the laptop)
 let photoUploads = load('inv.photoUploads', []); // photo ids taken here, not yet sent
 let photoCache = {};                           // photo id -> image (data URL), kept in IndexedDB
 const photoFail = {};
@@ -94,7 +96,7 @@ const awayList = id => Object.values(kits).filter(k => k.stock[id]).map(k => `${
 
 // ---------- applying changes (must match apply in server/main.go) ----------
 function applyOp(S, op) {
-  const { st, pm, al, ks, ph } = S;
+  const { st, pm, al, ks, ph, fo } = S;
   const movePh = (from, to) => { if (ph[from] && from !== to) { if (!ph[to]) ph[to] = ph[from]; delete ph[from]; } };
   const under = (k, pre) => k === pre || k.startsWith(pre + SEP);
   const R = id => { const seen = new Set(); while (al[id] && !seen.has(id)) { seen.add(id); id = al[id]; } return id; };
@@ -149,12 +151,19 @@ function applyOp(S, op) {
       }
       const fk = key(from), tk = key(to);
       for (const pk of Object.keys(ph)) if (under(pk, fk)) { const nk = tk + pk.slice(fk.length); if (!ph[nk]) ph[nk] = ph[pk]; delete ph[pk]; }
+      for (const pk of Object.keys(fo)) if (under(pk, fk)) { const nk = tk + pk.slice(fk.length); if (!(nk in fo)) fo[nk] = fo[pk]; delete fo[pk]; }
       break;
     }
     case 'delete_prefix': {
       const pre = cleanPath(op.path); if (!pre.length) return;
       for (const it of Object.values(st)) if (startsWith(it.path, pre)) remove(it.id);
       for (const pk of Object.keys(ph)) if (under(pk, key(pre))) delete ph[pk];
+      for (const pk of Object.keys(fo)) if (under(pk, key(pre))) delete fo[pk];
+      break;
+    }
+    case 'folder': {
+      const p = cleanPath(op.path); if (!p.length) return;
+      if (typeof op.sizes === 'boolean') fo[key(p)] = op.sizes; else delete fo[key(p)];
       break;
     }
     case 'photo': {
@@ -166,11 +175,11 @@ function applyOp(S, op) {
 }
 
 function recompute() {
-  const S = { st: {}, pm: new Map(), al: Object.assign({}, serverAliases), ks: {}, ph: Object.assign({}, basePhotos) };
+  const S = { st: {}, pm: new Map(), al: Object.assign({}, serverAliases), ks: {}, ph: Object.assign({}, basePhotos), fo: Object.assign({}, baseFolders) };
   for (const it of Object.values(base)) { S.st[it.id] = { ...it, path: [...it.path] }; S.pm.set(key(it.path), it.id); }
   for (const [loc, k] of Object.entries(baseKits)) S.ks[loc] = { ...k, stock: { ...(k.stock || {}) } };
   for (const op of pending) applyOp(S, op);
-  items = S.st; byPath = S.pm; kits = S.ks; photos = S.ph;
+  items = S.st; byPath = S.pm; kits = S.ks; photos = S.ph; folders = S.fo;
 }
 
 function push(op) { op.op_id = uid(); op.ts = Date.now(); pending.push(op); }
@@ -217,7 +226,7 @@ async function sync() {
     pending = pending.filter(o => !acked.has(o.op_id));
     if (changed) {
       base = {}; for (const it of j.items || []) base[it.id] = it;
-      baseKits = j.kits || {}; serverAliases = j.aliases || {}; serverVersion = j.version; basePhotos = j.photos || {}; save('inv.photos', basePhotos);
+      baseKits = j.kits || {}; serverAliases = j.aliases || {}; serverVersion = j.version; basePhotos = j.photos || {}; save('inv.photos', basePhotos); baseFolders = j.folders || {}; save('inv.folders', baseFolders);
       save('inv.base', base); save('inv.kits', baseKits); save('inv.aliases', serverAliases); save('inv.version', serverVersion);
     }
     persist();
@@ -305,6 +314,30 @@ function photoSrc(id) {
 }
 // The photo for a shirt goes on the design, so every size shows it.
 const photoTarget = it => (it.path.length > 1 && isSize(last(it.path))) ? it.path.slice(0, -1) : it.path;
+
+// ---------- sizes: clothes have sizes, books / toys / games don't ----------
+const SIZED_WORDS = /cloth|shirt|tee|polo|sweat|hood|jacket|coat|pant|jean|short|sock|hat|cap|dress|skirt|jersey|uniform|apparel|wear|shoe|sneaker/i;
+const UNSIZED_WORDS = /book|novel|fiction|toy|game|puzzle|lego|doll|plush|stuffed|card|craft|art|supplies|music|movie|dvd/i;
+function usesSizes(path) {
+  for (let i = path.length; i > 0; i--) { const v = folders[key(path.slice(0, i))]; if (typeof v === 'boolean') return v; }
+  for (let i = path.length - 1; i >= 0; i--) { if (UNSIZED_WORDS.test(path[i])) return false; if (SIZED_WORDS.test(path[i])) return true; }
+  if (path.length) {
+    const under = Object.values(items).filter(it => it.path[0] === path[0] && it.path.length > 1);
+    if (under.length) return under.filter(it => isSize(last(it.path))).length / under.length >= 0.5;
+  }
+  return false;
+}
+// Is this folder a shirt design whose children are its sizes?
+function isDesignPath(path) {
+  const u = Object.values(items).filter(i => i.path.length > path.length && startsWith(i.path, path));
+  if (!u.length) return usesSizes(path) && drafts.has(key(path)) && path.length >= 2 && !UNSIZED_WORDS.test(last(path)) && isLeafLevel(path);
+  return u.every(i => i.path.length === path.length + 1) && u.filter(i => isSize(last(i.path))).length / u.length >= 0.6;
+}
+// A newly made empty folder inside a category whose other folders are designs counts as a design too.
+function isLeafLevel(path) {
+  const sib = Object.values(items).filter(i => i.path.length === path.length + 1 && startsWith(i.path, path.slice(0, -1)) && !startsWith(i.path, path));
+  return sib.length > 0 && sib.filter(i => isSize(last(i.path))).length / sib.length >= 0.6;
+}
 
 // ---------- tree helpers ----------
 const SIZE_ORDER = ['NB', 'PREEMIE', '0-3M', '3M', '3-6M', '6M', '6-9M', '6-12M', '9M', '12M', '12-18M', '18M', '18-24M', '24M',

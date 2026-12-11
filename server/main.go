@@ -67,6 +67,7 @@ type Snapshot struct {
 	Kits    map[string]*Kit    `json:"kits"`
 	Devices map[string]*Device `json:"devices"`
 	Photos  map[string]string  `json:"photos"`
+	Folders map[string]bool    `json:"folders"`
 	Version int                `json:"version"`
 	Applied int                `json:"applied"` // number of log lines included
 }
@@ -91,6 +92,7 @@ type Store struct {
 	kits    map[string]*Kit
 	devices map[string]*Device
 	photos  map[string]string // path key -> photo id
+	folders map[string]bool   // path key -> "items in here come in sizes"
 	version int
 	applied int
 	seen    map[string]bool
@@ -99,7 +101,7 @@ type Store struct {
 
 func newStore(dir string) *Store {
 	return &Store{dir: dir, items: map[string]*Item{}, byPath: map[string]string{}, aliases: map[string]string{},
-		kits: map[string]*Kit{}, devices: map[string]*Device{}, photos: map[string]string{}, seen: map[string]bool{}}
+		kits: map[string]*Kit{}, devices: map[string]*Device{}, photos: map[string]string{}, folders: map[string]bool{}, seen: map[string]bool{}}
 }
 
 func key(p []string) string   { return strings.Join(p, SEP) }
@@ -411,6 +413,15 @@ func (s *Store) apply(o Op, t float64) (string, error) {
 				delete(s.photos, pk)
 			}
 		}
+		for pk, v := range s.folders {
+			if underKey(pk, fk) {
+				nk := tk + pk[len(fk):]
+				if _, has := s.folders[nk]; !has {
+					s.folders[nk] = v
+				}
+				delete(s.folders, pk)
+			}
+		}
 		return label(from) + " → " + label(to), nil
 	case "delete_prefix":
 		p := o.path("path")
@@ -427,6 +438,25 @@ func (s *Store) apply(o Op, t float64) (string, error) {
 				delete(s.photos, pk)
 			}
 		}
+		for pk := range s.folders {
+			if underKey(pk, key(p)) {
+				delete(s.folders, pk)
+			}
+		}
+		return label(p), nil
+	case "folder":
+		p := o.path("path")
+		if len(p) == 0 {
+			return "", errors.New("empty path")
+		}
+		if v, ok := o["sizes"].(bool); ok {
+			s.folders[key(p)] = v
+			if v {
+				return label(p) + ": items have sizes", nil
+			}
+			return label(p) + ": items have no sizes", nil
+		}
+		delete(s.folders, key(p))
 		return label(p), nil
 	case "photo":
 		p := o.path("path")
@@ -454,7 +484,7 @@ func (s *Store) snapshot() Snapshot {
 	for _, it := range s.items {
 		items = append(items, it)
 	}
-	return Snapshot{Items: items, Aliases: s.aliases, Kits: s.kits, Devices: s.devices, Photos: s.photos, Version: s.version, Applied: s.applied}
+	return Snapshot{Items: items, Aliases: s.aliases, Kits: s.kits, Devices: s.devices, Photos: s.photos, Folders: s.folders, Version: s.version, Applied: s.applied}
 }
 
 func (s *Store) load() error {
@@ -479,6 +509,9 @@ func (s *Store) load() error {
 			}
 			if sn.Photos != nil {
 				s.photos = sn.Photos
+			}
+			if sn.Folders != nil {
+				s.folders = sn.Folders
 			}
 			s.version, s.applied = sn.Version, sn.Applied
 		}
@@ -598,7 +631,7 @@ type SyncReq struct {
 
 func (s *Store) state() map[string]any {
 	sn := s.snapshot()
-	return map[string]any{"items": sn.Items, "aliases": sn.Aliases, "kits": sn.Kits, "devices": sn.Devices, "photos": sn.Photos,
+	return map[string]any{"items": sn.Items, "aliases": sn.Aliases, "kits": sn.Kits, "devices": sn.Devices, "photos": sn.Photos, "folders": sn.Folders,
 		"version": sn.Version, "server_time": now()}
 }
 
@@ -681,7 +714,7 @@ func (s *Store) exportCSV(w io.Writer) {
 		return strings.ToLower(label(list[i].Path)) < strings.ToLower(label(list[j].Path))
 	})
 	cw := csv.NewWriter(w)
-	head := []string{"category", "subcategory", "type", "size"}
+	head := []string{"category", "subcategory", "item", "size"}
 	for i := 5; i <= depth; i++ {
 		head = append(head, fmt.Sprintf("level%d", i))
 	}
@@ -1003,6 +1036,36 @@ func main() {
 			}
 		}
 		writeJSON(w, 200, map[string]any{"windows": isWindows, "autostart": laptop.Autostart, "data": *dataDir, "exe": exe})
+	})
+	sheet := newSheet(*dataDir)
+	go sheet.loop(st)
+	mux.HandleFunc("/api/sheet", func(w http.ResponseWriter, r *http.Request) {
+		if !fromThisComputer(r) {
+			writeJSON(w, 403, map[string]string{"error": "only on the center laptop"})
+			return
+		}
+		if r.Method == http.MethodPost {
+			var req struct {
+				URL  *string `json:"url"`
+				Test bool    `json:"test"`
+			}
+			json.NewDecoder(r.Body).Decode(&req)
+			if req.URL != nil {
+				if err := sheet.setURL(*req.URL); err != nil {
+					writeJSON(w, 400, map[string]string{"error": err.Error()})
+					return
+				}
+			}
+			if req.Test || (req.URL != nil && *req.URL != "") {
+				if err := sheet.push(st); err != nil {
+					out := sheet.status()
+					out["error"] = err.Error()
+					writeJSON(w, 200, out)
+					return
+				}
+			}
+		}
+		writeJSON(w, 200, sheet.status())
 	})
 	mux.HandleFunc("/api/quit", func(w http.ResponseWriter, r *http.Request) {
 		if !fromThisComputer(r) || r.Method != http.MethodPost {
