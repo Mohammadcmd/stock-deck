@@ -199,27 +199,33 @@ function renderSide() {
     const tags = Object.values(tagQ).reduce((a, b) => a + b, 0);
     const noPrice = new Set(Object.values(items).filter(i => priceOf(i.path) == null).map(i => key(photoTarget(i)))).size;
     const today = typeof eventList === 'function' ? eventList().filter(e => e.date === todayStr()).length : 0;
+    const more = deskMore;
+    const inInv = view === 'browse' || g;
     s.innerHTML = `<div class="logo"><span class="logo-tag"></span>Stock Deck</div>
-      ${nb('inventory', 'grid', 'Inventory', !g && !(typeof PAGES !== 'undefined' && PAGES[view]))}
-      ${nb('gReceive', 'receive', 'Receive shipment', g && gridMode === 'receive' && !gridLoc)}
+      ${nb('dHome', 'home', 'Home', view === 'dhome')}
+      ${nb('inventory', 'grid', 'Inventory', view === 'browse')}
+      ${nb('gReceive', 'receive', 'Add stock', g && gridMode === 'receive' && !gridLoc)}
+      ${nb('pEvents', 'event', 'Events', view === 'events', today ? '<em>today</em>' : '')}
+      ${nb('pSales', 'history', 'Sales', view === 'sales')}
+      <button class="navmore ${more ? 'open' : ''}" data-act="deskMore" aria-expanded="${more}">${ic('more')}<span>${more ? 'Fewer tools' : 'More tools'}</span></button>
+      ${more ? `<div class="navsec">Stock</div>
       ${nb('gRemove', 'remove', 'Take out', g && gridMode === 'remove' && !gridLoc)}
       ${nb('gCount', 'count', 'Count shelf', g && gridMode === 'count')}
       ${nb('pTags', 'scan', 'Print stickers', view === 'tags', tags ? `<em>${tags}</em>` : '')}
-      ${nb('pEvents', 'event', 'Events', view === 'events', today ? '<em>today</em>' : '')}
-      ${nb('pDiscounts', 'sell', 'Discounts', view === 'discounts')}
       ${nb('pLocs', 'home', 'Locations', view === 'locs')}
-      <div class="navsec">Keep an eye on</div>
       ${nb('pOrder', 'warn', 'Order more', view === 'order')}
-      ${nb('pSales', 'history', 'Sales', view === 'sales')}
-      ${nb('pTx', 'sell', 'Transactions', view === 'tx')}
       ${nb('low', 'list', 'Running low', false, low ? `<em>${low}</em>` : '')}
       ${nb('pPrices', 'sell', 'Missing prices', view === 'prices', noPrice ? `<em>${noPrice}</em>` : '')}
+      <div class="navsec">Selling</div>
+      ${nb('pTx', 'sell', 'Transactions', view === 'tx')}
+      ${nb('pDiscounts', 'sell', 'Discounts', view === 'discounts')}
       ${nb('events', 'pack', 'Tablets at events', false, out ? `<em>${out}</em>` : '')}
       <div class="navsec">Lists and backups</div>
       ${nb('import', 'file', 'Import a list')}${nb('export', 'download', 'Export to CSV')}${nb('template', 'list', 'Blank template')}
       ${nb('sheetSetup', 'sheet', 'Google Sheet backup')}
-      ${nb('history', 'history', 'History')}${nb('menu', 'gear', 'Settings')}
-      ${top.length ? `<div class="navsec">Categories</div>${top.map(c => `<button class="nav cat" data-nav="${encP([c.name])}"><span>${esc(c.name)}</span></button>`).join('')}` : ''}
+      ${nb('history', 'history', 'History')}` : ''}
+      ${nb('menu', 'gear', 'Settings')}
+      ${inInv && top.length ? `<div class="navsec">Categories</div>${top.map(c => `<button class="nav cat" data-nav="${encP([c.name])}"><span>${esc(c.name)}</span></button>`).join('')}` : ''}
       <div class="sidefoot">${deskInfo && deskInfo.ips && deskInfo.ips[0] ? `Tablets connect to<b>${esc(deskInfo.ips[0])}</b>` : ''}</div>`;
     return;
   }
@@ -239,7 +245,7 @@ function renderSide() {
   s.innerHTML = `<div class="rail-logo"><span class="logo-tag"></span></div>${html}`;
 }
 function renderTop() {
-  const parts = [`<button class="crumb" data-depth="0">${DESK ? 'Inventory' : 'Home'}</button>`];
+  const parts = [`<button class="crumb" data-depth="0">${DESK ? (view === 'dhome' ? 'Home' : 'Inventory') : 'Home'}</button>`];
   nav.forEach((s, i) => parts.push(`<span class="sep">/</span><button class="crumb" data-depth="${i + 1}">${esc(s)}</button>`));
   $('#crumbs').innerHTML = parts.join('');
   $('#backBtn').hidden = !nav.length;
@@ -888,23 +894,42 @@ function openLocation(startup) {
 }
 function openEventEnd() {
   if (!atEvent()) return openLocation();
-  openModal(() => {
+  let step = 'sum';
+  const draw = () => {
     const stock = kits[MY_KIT]?.stock || {};
-    const sold = Object.entries(event.log).map(([id, v]) => ({ it: items[id], n: v.sold })).filter(x => x.it && x.n > 0).sort((a, b) => byName(a.it, b.it));
-    const left = Object.entries(stock).map(([id, n]) => ({ it: items[id], n })).filter(x => x.it && x.n !== 0).sort((a, b) => byName(a.it, b.it));
+    const sold = Object.entries(event.log).map(([id, v]) => ({ it: items[id], n: v.sold })).filter(x => x.it && x.n > 0).sort((a, b) => b.n - a.n || byName(a.it, b.it));
+    const left = Object.entries(stock).map(([id, n]) => ({ it: items[id], n })).filter(x => x.it && x.n !== 0);
     const soldN = sold.reduce((s, x) => s + x.n, 0), leftN = left.reduce((s, x) => s + x.n, 0);
-    const row = x => `<div class="rrow ${x.n < 0 ? 'diff' : ''}" data-open="${x.it.id}"><span class="rthumb">${artInner(x.it.path, false)}</span><span class="rname">${esc(x.it.path.join(' / '))}</span><span class="rnums"><b>${x.n}</b></span></div>`;
-    const cashN = Object.values(event.log).reduce((s, v) => s + (v.cash || 0), 0), cardN = Object.values(event.log).reduce((s, v) => s + (v.card || 0), 0), moneyT = Object.values(event.log).reduce((s, v) => s + (v.money || 0), 0);
-    $('#sheet').innerHTML = head(event.name, `Started ${new Date(event.start).toLocaleString([], { weekday: 'short', hour: 'numeric', minute: '2-digit' })}`) + `
-      <div class="evnums"><span><b>${soldN}</b> sold</span><span><b>${cashN}</b> paid cash</span><span><b>${cardN}</b> paid by card</span>${event.donations ? `<span><b>${money(event.donations)}</b> donations</span>` : ''}<span><b>${money(moneyT + (event.donations || 0)) || '$0'}</b> total</span></div>
-      <h3>Sold: ${soldN}</h3><div class="rlist">${sold.map(row).join('') || '<p class="muted">Nothing sold yet.</p>'}</div>
-      <h3>Still with you: ${leftN}</h3><div class="rlist">${left.map(row).join('') || '<p class="muted">Nothing left.</p>'}</div>
-      <p class="muted small">Tap a row to fix a number first. Sales reach the laptop as soon as this tablet is on the center WiFi.</p>
-      <div class="row gap"><button class="btn" data-close>Stay at the event</button><button class="btn" id="packMore">Pack more</button>
-      <button class="btn primary grow" id="endEvent">We're back. Put leftovers into center stock</button></div>`;
-  });
+    const row = x => `<div class="rrow ${x.n < 0 ? 'diff' : ''}" data-open="${x.it.id}"><span class="rthumb">${artInner(x.it.path, false)}</span><span class="rname">${esc(tagTitle(x.it))}</span><span class="rnums"><b>${x.n}</b></span></div>`;
+    const m = event.money || {};
+    const cash = m.cash || 0, card = m.card || 0, don = event.donations || 0, total = cash + card + (m.none || 0);
+    if (step === 'sum') {
+      $('#sheet').innerHTML = head(`How did ${event.name} go?`, `Started ${new Date(event.start).toLocaleString([], { weekday: 'short', hour: 'numeric', minute: '2-digit' })}`) + `
+        <div class="esum"><div class="ebig"><b>${soldN}</b><span>${soldN === 1 ? 'piece' : 'pieces'} sold</span></div>
+          <div><b>${money(cash) || '$0'}</b><span>cash</span></div><div><b>${money(card) || '$0'}</b><span>card</span></div>
+          <div class="etotal"><b>${money(total) || '$0'}</b><span>total</span></div></div>
+        ${sold[0] ? `<p class="ebest">Best seller: <b>${esc(tagTitle(sold[0].it))}</b>, ${sold[0].n} sold</p>` : ''}
+        ${don ? `<p class="ebest">Donations: <b>${money(don)}</b> (in the total)</p>` : ''}
+        <p class="muted small">Check the cash: the envelope should have ${money(cash) || '$0'} more than it started with.</p>
+        ${sold.length ? `<details class="more"><summary>Everything that sold</summary><div class="rlist">${sold.map(row).join('')}</div></details>` : ''}
+        <div class="row gap"><button class="btn" data-close>Stay at the event</button><button class="btn" id="packMore">Pack more</button>
+        <button class="btn primary grow" id="toPutBack">Next: put things back</button></div>`;
+    } else {
+      const groups = {};
+      for (const x of left) { const k = locOf(x.it.path) || ''; (groups[k] = groups[k] || []).push(x); }
+      const spots = Object.keys(groups).sort((a, b) => (a === '') - (b === '') || cmpName(a, b));
+      $('#sheet').innerHTML = head('Put things back', leftN ? `${plural(leftN, 'piece')} came back. Here's where each one goes.` : 'Nothing came back.') + `
+        ${spots.map(k => `<h3 class="espot">${k ? `Spot ${esc(k)}` : 'No spot set'}</h3><div class="rlist">${groups[k].sort((a, b) => byName(a.it, b.it)).map(row).join('')}</div>`).join('')}
+        <p class="muted small">A count looks wrong? Tap it to fix it before you finish.</p>
+        <div class="row gap"><button class="btn" id="toSum">Back</button>
+        <button class="btn primary grow" id="endEvent">${leftN ? "Everything's back. Finish the event" : 'Finish the event'}</button></div>`;
+    }
+  };
+  openModal(draw);
   $('#sheet').onclick = e => {
     const o = e.target.closest('[data-open]'); if (o) { openItem(o.dataset.open); return; }
+    if (e.target.id === 'toPutBack') { step = 'put'; draw(); return; }
+    if (e.target.id === 'toSum') { step = 'sum'; draw(); return; }
     if (e.target.id === 'packMore') { closeModal(); startSess('pack'); }
     if (e.target.id === 'endEvent') {
       for (const [id, n] of Object.entries(kits[MY_KIT]?.stock || {})) if (items[id] && n !== 0) push({ type: 'move', id, n, from: MY_KIT, to: 'center', eid: event.eid });
@@ -1334,7 +1359,7 @@ async function openHistory() {
 // ---------- wiring ----------
 const ACT = {
   home: () => { view = 'browse'; navigate([]); },
-  inventory: () => { view = 'browse'; gridLoc = null; render(); },
+  inventory: () => { view = 'browse'; gridLoc = null; navigate([]); },
   priceFor: el => openPrice(decP(el.dataset.p), false), locFor: el => openLoc(decP(el.dataset.p)),
   receive: () => startSess('receive'), remove: () => startSess('remove'), count: () => startSess('count'), pack: () => startSess('pack'),
   review: () => openReview(),

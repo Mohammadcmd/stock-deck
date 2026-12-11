@@ -28,6 +28,7 @@ Once the laptop is running, a tablet on the center WiFi can also get the app fro
    - sets itself to **start by itself when the laptop turns on**.
 4. **Closing the window doesn't stop it.** Stock Deck keeps running quietly so the tablets can always sync. To open it again, use the Stock Deck icon.
 5. The address the tablets need is shown at the bottom left of the window ("Tablets connect to…").
+6. It opens on **Home**: four big buttons for **Add stock**, **Plan an event**, **See sales** and **Settings**, plus a short **Needs a look** list (today's event, tablets out, items running low, prices missing, stickers to print). Everything else is on the left under **More tools**.
 
 Under **Settings** (bottom of the left menu), you can turn off "start when the laptop turns on", re-make the icons, or **Stop Stock Deck**.
 
@@ -109,7 +110,7 @@ Tablets open on *"What event is this for?"*, which lists today's and upcoming ev
 1. **Plan events on the laptop** under **Events** (name and date).
 2. **On the day,** pick the event on the tablet, tap each piece you put in the box (each item shows *Bring about N*, based on what sold at your last few events), then tap **Take these with me**. Not on the list? Tap **Make event**, type its name and tap **Start**. It's made for today, and you go straight to packing.
 3. **At the event** you don't need WiFi. Tiles show what's with you, and items you didn't bring say *"None with you today."*
-4. **Back at the center:** the tablet syncs when it's on the WiFi. Tap **Back at center** to see what sold, then put the leftovers back.
+4. **Back at the center:** the tablet syncs when it's on the WiFi. A leader taps **Back at center**. The first screen shows how it went: pieces sold, cash, card, total and the best seller, plus how much should be in the cash envelope. Tap **Next: put things back** to see every leftover grouped by its shelf spot, then **Everything's back. Finish the event**.
 
 Each event's results (sold, cash, card, total, best seller, busiest hour, every item) are on the laptop under **Events** and in the Google Sheet.
 
@@ -135,7 +136,7 @@ The laptop checks this GitHub page every 6 hours. When a newer version is here, 
 
 Tablets get their update from the laptop. When it has a newer tablet app, the tablet shows **Update the app**. Tap it, then **Install** when Android asks. The first time, Android may ask you to allow Stock Deck to install apps.
 
-Laptops already on 3.5 or later update to 3.9 by themselves. Then their tablets show **Update the app**.
+Laptops already on 3.5 or later update to 3.10 by themselves. Then their tablets show **Update the app**.
 
 *One-time step:* laptops and tablets running a version older than 3.5 don't have the updater yet. Download and install this version by hand once; after that it updates itself.
 

@@ -1,7 +1,7 @@
 {
-  "build": 9,
-  "version": "3.9",
-  "exe_sha256": "089e6ea8c932467627d620779ff4bb74654b44b2f9d99bec954999c790aa44f5",
-  "apk_sha256": "43075f1e1797c35e39f6ccfba604cbf0761b13e66b69b5c2fdf4933642ef37a9",
-  "notes": "Volunteers get one question at a time: what, which one, which size, then add more or pay. Light and warm look."
+  "build": 10,
+  "version": "3.10",
+  "exe_sha256": "1be68bf83683f40f537993ab23763cb0c5d08fd2a898ec5db149bbcd0ecbeac7",
+  "apk_sha256": "9975b5549c47351c548092b4c022f39f737dd2b95ea15e02ea1abafd66dcd8fd",
+  "notes": "Laptop opens on a simple Home with 4 big buttons; extra tools tucked under More tools. Back at center now shows how the event went (cash, card, total, best seller) and where each leftover goes on the shelf."
 }

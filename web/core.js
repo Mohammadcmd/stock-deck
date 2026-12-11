@@ -82,7 +82,8 @@ const photoFail = {};
 let photos = {};
 const DESK = !IN_APP && (params.has('desk') || settings.layout === 'desk' ||
   (settings.layout !== 'deck' && innerWidth >= 1100 && !matchMedia('(pointer: coarse)').matches));
-let view = DESK ? 'browse' : 'browse';           // 'browse' or 'grid' (typing numbers)
+let view = DESK ? 'dhome' : 'browse';
+let deskMore = load('inv.deskMore', false);           // 'browse' or 'grid' (typing numbers)
 let online = false, syncing = false;
 let items = {}, byPath = new Map(), kits = {};
 let nav = [];

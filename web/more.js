@@ -4,18 +4,21 @@ Object.assign(ICON, {
   trash: '<path d="M4 7h16"/><path d="M9 7V4.5h6V7"/><path d="M6.5 7l1 13h9l1-13"/><path d="M10 11v5.5M14 11v5.5"/>',
   arrowLeft: '<path d="M19 12H5"/><path d="m11 6-6 6 6 6"/>',
   refresh: '<path d="M19.5 12a7.5 7.5 0 1 1-2.2-5.3"/><path d="M19.5 4v4.5H15"/>',
+  chev: '<path d="m9 6 6 6-6 6"/>',
 });
 
 // ---------- Back: a big button at the bottom, the Android back button, or a swipe from the left edge ----------
 function canGoBack() {
   if (typeof guidedOn === 'function' && guidedOn()) return false; // the guided screens have their own Back
+  if (DESK) return nav.length > 0 || !!query.trim() || view !== 'dhome';
   return nav.length > 0 || !!query.trim() || view !== 'browse';
 }
 function goBack() {
   if (!$('#modal').hidden) { if (!$('#modal')._locked) closeModal(); return; }
   if (query.trim()) { query = ''; $('#search').value = ''; render(); return; }
-  if (view !== 'browse') { view = 'browse'; render(); $('#main').scrollTop = 0; return; }
+  if (view !== 'browse') { view = DESK ? 'dhome' : 'browse'; render(); $('#main').scrollTop = 0; return; }
   if (nav.length) navigate(nav.slice(0, -1));
+  else if (DESK) { view = 'dhome'; render(); }
 }
 function renderFab() {
   let b = $('#fabBack');
@@ -187,3 +190,38 @@ function maybeAskEvent() {
 
 render();
 setTimeout(maybeAskEvent, 300);
+
+// ---------- laptop home: four big jobs and what needs a look ----------
+PAGES.dhome = g => {
+  const h = new Date().getHours();
+  const low = Object.values(items).filter(i => i.qty <= settings.low).length;
+  const noPrice = new Set(Object.values(items).filter(i => priceOf(i.path) == null).map(i => key(photoTarget(i)))).size;
+  const tags = Object.values(tagQ).reduce((a, b) => a + b, 0);
+  const todayEv = eventList().filter(e => e.date === todayStr());
+  const out = Object.values(kits).filter(k => k.active).length;
+  const card = (act, icon, title, sub, cls) => `<button class="dcardbig ${cls}" data-act="${act}"><span class="dci">${ic(icon)}</span><b>${title}</b><span>${sub}</span></button>`;
+  const look = [
+    todayEv.length ? [`pEvents`, 'event', `${todayEv.map(e => esc(e.name)).join(', ')} ${todayEv.length === 1 ? 'is' : 'are'} today`] : null,
+    out ? ['events', 'pack', `${plural(out, 'tablet')} out at an event`] : null,
+    low ? ['low', 'warn', `${plural(low, 'item')} running low`] : null,
+    noPrice ? ['pPrices', 'sell', `${plural(noPrice, 'thing')} with no price yet`] : null,
+    tags ? ['pTags', 'scan', `${plural(tags, 'sticker')} waiting to print`] : null,
+  ].filter(Boolean);
+  g.innerHTML = `<div class="dhome">
+    <h1>${h < 12 ? 'Good morning' : h < 18 ? 'Good afternoon' : 'Good evening'}</h1>
+    <p class="d-sub">What do you want to do?</p>
+    <div class="dbig">
+      ${card('gReceive', 'receive', 'Add stock', 'A box came in, or you made more', 'c1')}
+      ${card('pEvents', 'event', 'Plan an event', 'Name it and pick the date', 'c2')}
+      ${card('pSales', 'history', 'See sales', "What sold and what's running out", 'c3')}
+      ${card('menu', 'gear', 'Settings', 'PIN, discounts and backups', 'c4')}
+    </div>
+    <h2>Needs a look</h2>
+    ${look.length ? `<div class="dlook">${look.map(([a, i, t]) => `<button class="dlookrow" data-act="${a}">${ic(i)}<span>${t}</span>${ic('chev')}</button>`).join('')}</div>` : '<p class="dallgood">All good. Nothing needs a look right now.</p>'}
+  </div>`;
+};
+Object.assign(ACT, {
+  dHome: () => openPage('dhome'),
+  deskMore: () => { deskMore = !deskMore; save('inv.deskMore', deskMore); render(); },
+});
+if (DESK && view === 'dhome') render();
