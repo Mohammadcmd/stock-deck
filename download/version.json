@@ -1,7 +1,7 @@
 {
-  "build": 7,
-  "version": "3.7",
-  "exe_sha256": "70ab93e3d59e6b73ec4bd98a5f09f4c4ad2db72181c1c33adb061a2d34fea368",
-  "apk_sha256": "d2d47550f7eb4df057f14c69bc38f0571fa145843b619007926cfb0d7ea70b36",
-  "notes": "Fewer antivirus false alarms: no hidden PowerShell or reg.exe, and the program now carries its name, version and icon. Includes everything in 3.6."
+  "build": 8,
+  "version": "3.8",
+  "exe_sha256": "c03ff237214273b82b3ed3c5aa85cc9a66d23403c6fae97f60d66a387edd89e7",
+  "apk_sha256": "420cb54e3cc08fa28cf849b31ea2ccd956427aea53535071c0aa91a8a47bdd1b",
+  "notes": "Simple volunteer view (leader tools behind the PIN), discounts, swaps and returns, donations, and packing hints."
 }

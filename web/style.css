@@ -498,3 +498,35 @@ body.selling #main { margin-right: 340px; }
   .railgap { min-height: 4px; }
   .rail.on::before { top: 8px; bottom: 8px; }
 }
+
+/* ---------- volunteer view, swaps, discounts, donations ---------- */
+.rail.lead { color: var(--yellow); }
+.hero-price { margin: 10px 0 0; font: 700 26px var(--cond); }
+.hero-price span { margin-left: 14px; font: 600 16px var(--body); color: var(--muted); }
+.vinfo { display: flex; align-items: baseline; flex-wrap: wrap; margin: 14px 0; font-size: 17px; }
+.vinfo b { font: 700 30px var(--cond); margin-right: 16px; }
+.vinfo span { color: var(--muted); }
+div.itemphoto { cursor: default; }
+.cartbtns { display: flex; flex-wrap: wrap; margin-bottom: 8px; }
+.cartbtns .btn { margin: 0 8px 6px 0; display: inline-flex; align-items: center; }
+.cartbtns .btn .ic { width: 16px; height: 16px; margin-right: 6px; }
+.cartbtns .btn.on { background: var(--yellow); color: var(--paper-ink); }
+.retnote { display: flex; align-items: center; margin: 0 10px 8px; padding: 8px 10px; border-radius: 6px; background: rgba(242,193,78,.16); color: var(--yellow); font-weight: 600; }
+.retnote .ic { width: 18px; height: 18px; margin-right: 8px; flex: none; }
+.retnote span { flex: 1; }
+.cline.ret .cname small b { color: var(--yellow); }
+.cline.ret .csum { color: var(--yellow); }
+.cosum .ret { color: var(--yellow); }
+.cosum s { color: var(--muted); margin-right: 4px; }
+.cosum small { color: var(--muted); }
+.discchips .chip.on, .donchips .chip.on { background: var(--yellow); color: var(--paper-ink); border-color: var(--yellow); }
+.sheet .dollar { align-self: center; margin-right: 8px; font: 700 22px var(--cond); }
+.disclist { max-width: 900px; }
+.discrow { display: flex; align-items: flex-end; flex-wrap: wrap; padding: 12px; margin-bottom: 10px; background: #fff; border: 1px solid var(--line); border-radius: 6px; }
+.discrow label { display: flex; flex-direction: column; margin: 0 14px 4px 0; font-size: 13px; color: var(--muted); }
+.discrow input, .discrow select { margin-top: 4px; height: 40px; border: 1px solid var(--line); border-radius: 5px; padding: 0 10px; font-size: 16px; color: var(--ink); background: #fff; }
+.discrow label:first-child input { width: 240px; }
+.discrow .pct { display: flex; align-items: center; color: var(--ink); }
+.discrow .pct input { width: 80px; margin-right: 4px; }
+.discrow select { max-width: 300px; }
+.discrow .dtrash { align-self: center; height: 40px; }

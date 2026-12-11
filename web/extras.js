@@ -235,29 +235,40 @@ function openLoc(path) {
 let lastActive = Date.now(), locked = false, pinEntry = '';
 const LOCK_AFTER = 15 * 60 * 1000;
 const pinOn = () => !DESK && !!appSettings.pin_hash;
-function lockNow() {
-  if (!pinOn()) return;
-  locked = true; pinEntry = '';
+function lockNow(forLeader) {
+  if (!forLeader) { if (leaderOn) { leaderOn = false; render(); } if (!pinOn()) return; locked = true; }
+  pinEntry = '';
   let el = $('#lock');
   if (!el) { el = document.createElement('div'); el.id = 'lock'; document.body.appendChild(el); }
   const draw = () => {
-    el.innerHTML = `<div class="lockbox"><span class="logo-tag big"></span><h2>Enter the PIN</h2>
+    el.innerHTML = `<div class="lockbox"><span class="logo-tag big"></span><h2>${forLeader ? 'Leader tools' : 'Enter the PIN'}</h2>${forLeader ? '<p class="muted">Enter the tablet PIN</p>' : ''}
       <div class="pindots">${[0, 1, 2, 3].map(i => `<i class="${i < pinEntry.length ? 'on' : ''}"></i>`).join('')}</div>
       <div class="keypad">${[1, 2, 3, 4, 5, 6, 7, 8, 9, '', 0, '⌫'].map(k => k === '' ? '<span></span>' : `<button data-k="${k}">${k}</button>`).join('')}</div>
-      <p class="muted small" id="pinMsg"></p></div>`;
+      <p class="muted small" id="pinMsg"></p>${forLeader ? '<button class="btn wide" id="pinCancel">Cancel</button>' : ''}</div>`;
   };
   draw(); el.hidden = false;
   el.onclick = e => {
+    if (e.target.id === 'pinCancel') { el.hidden = true; return; }
     const b = e.target.closest('[data-k]'); if (!b) return;
     const k = b.dataset.k; vibrate(10);
     if (k === '⌫') pinEntry = pinEntry.slice(0, -1); else if (pinEntry.length < 8) pinEntry += k;
     draw();
-    if (pinEntry.length >= 4 && pinHash(pinEntry) === appSettings.pin_hash) { locked = false; el.hidden = true; lastActive = Date.now(); }
+    if (pinEntry.length >= 4 && pinHash(pinEntry) === appSettings.pin_hash) {
+      el.hidden = true; lastActive = Date.now();
+      if (forLeader) { leaderOn = true; render(); toast('Leader tools are on. Tap Done when you finish.'); } else locked = false;
+    }
     else if (pinEntry.length >= 8) { pinEntry = ''; draw(); $('#pinMsg').textContent = "That PIN isn't right. Try again."; vibrate([60, 60, 60]); }
   };
 }
 ['pointerdown', 'keydown'].forEach(ev => document.addEventListener(ev, () => { if (!locked) lastActive = Date.now(); }, true));
-setInterval(() => { if (pinOn() && !locked && Date.now() - lastActive > LOCK_AFTER) lockNow(); }, 30000);
+setInterval(() => {
+  if (pinOn() && !locked && Date.now() - lastActive > LOCK_AFTER) lockNow();
+  else if (leaderOn && !sess && Date.now() - lastActive > LOCK_AFTER) { leaderOn = false; render(); }
+}, 30000);
+function openLeader() {
+  if (!appSettings.pin_hash) { leaderOn = true; render(); toast('Leader tools are on. Set a tablet PIN on the laptop to lock them.'); return; }
+  lockNow(true);
+}
 const _resume = window.sdResume;
 window.sdResume = () => { if (pinOn() && !locked && Date.now() - lastActive > LOCK_AFTER) lockNow(); return _resume && _resume(); };
 function setPin() {
@@ -297,6 +308,8 @@ document.addEventListener('input', e => { if (view === 'tags' && !e.target.close
 Object.assign(ACT, {
   pTags: () => openPage('tags'), pEvents: () => openPage('events'), pOrder: () => openPage('order'), pSales: () => openPage('sales'),
   pLocs: () => openPage('locs'), pPrices: () => openPage('prices'), lockNow: () => lockNow(), setPin: () => setPin(),
+  leader: () => openLeader(),
+  leaderDone: () => { if (sess) { toast('Finish or cancel first, using the bar at the bottom'); return; } if (view === 'grid') view = 'browse'; leaderOn = false; render(); toast('Leader tools are locked'); },
   priceHere: () => openPrice(nav.slice(), !isDesignPath(nav)), locHere: () => openLoc(nav.slice()),
 });
 render();

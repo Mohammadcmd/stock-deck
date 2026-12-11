@@ -185,9 +185,17 @@ function applyOp(S, op) {
       const id = R(op.id); if (!st[id]) return;
       const v = (tg[id] || 0) + (op.n || 0); if (v > 0) tg[id] = v; else delete tg[id]; break;
     }
-    case 'setting': { if (op.key === 'pin_hash' || op.key === 'card_link') { if (op.value) se[op.key] = op.value; else delete se[op.key]; } break; }
-    case 'sale': { for (const l of op.lines || []) { const id = R(l.id); if (st[id] && l.n > 0) add(op.loc, id, -l.n, false); } break; }
-    case 'void_sale': { for (const l of op.lines || []) { const id = R(l.id); if (st[id] && l.n > 0) add(op.to || 'center', id, l.n, false); } break; }
+    case 'setting': { if (op.key === 'pin_hash' || op.key === 'card_link' || op.key === 'discounts') { if (op.value) se[op.key] = op.value; else delete se[op.key]; } break; }
+    case 'sale': {
+      for (const l of op.lines || []) { const id = R(l.id); if (st[id] && l.n > 0) add(op.loc, id, -l.n, false); }
+      for (const l of op.returns || []) { const id = R(l.id); if (st[id] && l.n > 0) add(op.loc, id, l.n, false); }
+      break;
+    }
+    case 'void_sale': {
+      for (const l of op.lines || []) { const id = R(l.id); if (st[id] && l.n > 0) add(op.to || 'center', id, l.n, false); }
+      for (const l of op.returns || []) { const id = R(l.id); if (st[id] && l.n > 0) add(op.to || 'center', id, -l.n, false); }
+      break;
+    }
     case 'folder': {
       const p = cleanPath(op.path); if (!p.length) return;
       if (typeof op.sizes === 'boolean') fo[key(p)] = op.sizes; else delete fo[key(p)];
@@ -415,6 +423,10 @@ function isLeafLevel(path) {
 // ---------- tree helpers ----------
 const SIZE_ORDER = ['NB', 'PREEMIE', '0-3M', '3M', '3-6M', '6M', '6-9M', '6-12M', '9M', '12M', '12-18M', '18M', '18-24M', '24M',
   '2T', '3T', '4T', '5T', 'YXS', 'YS', 'YM', 'YL', 'YXL', 'XXS', 'XS', 'S', 'M', 'L', 'XL', 'XXL', '2XL', '3XL', 'XXXL', '4XL', '5XL', 'OS', 'ONE SIZE'];
+// Tablets show volunteers only selling and looking things up. Leader tools (receive, count,
+// pack, type numbers, settings) unlock with the tablet PIN and lock again with Done or after 15 idle minutes.
+let leaderOn = false;
+const isLeader = () => DESK || leaderOn;
 // Older tablets (Chrome before 76) have no File.text().
 function readText(f) {
   if (f.text) return f.text();

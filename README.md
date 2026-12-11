@@ -54,6 +54,8 @@ To check you have the real file, compare its fingerprint with `exe_sha256` in [d
 
 ## 3. Everyday use
 
+**Volunteers and leaders.** Tablets start in a simple view for volunteers: **Home**, **Sell**, **Scan** and **Event**. Tapping an item shows how many there are, the price and **Add to the sale**. The rest (receive, take out, count, type numbers, packing, settings) is under **Leader**: tap it and enter the tablet PIN. Tap **Done** when you finish, or it locks by itself after 15 minutes without use.
+
 | I want to… | Laptop | Tablet |
 |---|---|---|
 | Add a new shipment | **Receive shipment**: type each size's count, then **Add to stock** | **Receive**: tap a tile once per piece, then **Review and finish** |
@@ -92,14 +94,20 @@ At an event, or with **Sell** turned on at the center:
    - **Card:** first, a big QR code for the Givebutter page appears. They scan it with their phone camera and pay. Once they've paid, tap **They paid. Take a photo of their phone**, then take a photo of their payment confirmation. **Show the code again** goes back to the QR code. The sale can't be finished, and no other sale can start, until that photo is taken.
 3. Each checkout is saved as one transaction: time, items bought, total, cash or card, cash given and change, the confirmation photo, and how many of each item are left.
 
-The laptop shows them under **Transactions**. To change the card link, go to **Settings → Card payment link**.
+**Discounts.** At checkout, tap one discount (one per sale). Set them up on the laptop under **Discounts**: a name, a percent, and whether it works on everything or only one folder (for example only Shirts). Change them any time.
+
+**Donations.** At checkout, tap **Round up**, **+$1**, **+$5** or **Other**. With an empty sale, **Just a donation** takes a donation on its own. Donations show on each transaction and in each event's results.
+
+**Swaps and returns** (like a shirt that runs small): tap **Swap or return**, tap what they're bringing back, then tap what they're taking instead. Checkout shows the difference: collect it, give it back, or **Finish the swap** if it's even. Brought-back items go back into stock.
+
+The laptop shows every checkout under **Transactions**. To change the card link, go to **Settings → Card payment link**.
 
 ## 6. Events
 
 Tablets open on *"What event is this for?"*, which lists today's and upcoming events. To work at the center instead, tap **Inventory**. The tablet asks again the next time the app is opened. To pick an event later, tap **Event** on the side.
 
 1. **Plan events on the laptop** under **Events** (name and date).
-2. **On the day,** pick the event on the tablet, tap each piece you put in the box, then tap **Take these with me**. Not on the list? Tap **Make event**, type its name and tap **Start**. It's made for today, and you go straight to packing.
+2. **On the day,** pick the event on the tablet, tap each piece you put in the box (each item shows *Bring about N*, based on what sold at your last few events), then tap **Take these with me**. Not on the list? Tap **Make event**, type its name and tap **Start**. It's made for today, and you go straight to packing.
 3. **At the event** you don't need WiFi. Tiles show what's with you, and items you didn't bring say *"None with you today."*
 4. **Back at the center:** the tablet syncs when it's on the WiFi. Tap **Back at center** to see what sold, then put the leftovers back.
 
@@ -127,7 +135,7 @@ The laptop checks this GitHub page every 6 hours. When a newer version is here, 
 
 Tablets get their update from the laptop. When it has a newer tablet app, the tablet shows **Update the app**. Tap it, then **Install** when Android asks. The first time, Android may ask you to allow Stock Deck to install apps.
 
-Laptops already on 3.5 or 3.6 update to 3.7 by themselves. Then their tablets show **Update the app**.
+Laptops already on 3.5 or later update to 3.8 by themselves. Then their tablets show **Update the app**.
 
 *One-time step:* laptops and tablets running a version older than 3.5 don't have the updater yet. Download and install this version by hand once; after that it updates itself.
 

@@ -182,7 +182,7 @@ func (s *Store) applyExtra(o Op, t float64) (string, error) {
 		return "Stickers for " + s.itemLabel(id), nil
 	case "setting":
 		k := o.str("key")
-		if k != "pin_hash" && k != "card_link" {
+		if k != "pin_hash" && k != "card_link" && k != "discounts" {
 			return "", fmt.Errorf("unknown setting")
 		}
 		if v := o.str("value"); v == "" {
@@ -192,6 +192,9 @@ func (s *Store) applyExtra(o Op, t float64) (string, error) {
 		}
 		if k == "card_link" {
 			return "Card payment link changed", nil
+		}
+		if k == "discounts" {
+			return "Discounts changed", nil
 		}
 		return "Tablet PIN changed", nil
 	case "sale":
@@ -212,7 +215,26 @@ func (s *Store) applyExtra(o Op, t float64) (string, error) {
 			s.add(loc, id, -n, false, t)
 			names = append(names, fmt.Sprintf("%d × %s", n, s.itemLabel(id)))
 		}
-		return fmt.Sprintf("Sale, %s $%.2f: %s", o.str("pay"), o.f("total"), strings.Join(names, ", ")), nil
+		rets, _ := o["returns"].([]any)
+		for _, l := range rets {
+			m, ok := l.(map[string]any)
+			if !ok {
+				continue
+			}
+			lo := Op(m)
+			id := s.resolve(lo.str("id"))
+			n := lo.num("n")
+			if n <= 0 || s.items[id] == nil {
+				continue
+			}
+			s.add(loc, id, n, false, t)
+			names = append(names, fmt.Sprintf("%d × %s brought back", n, s.itemLabel(id)))
+		}
+		lbl := fmt.Sprintf("Sale, %s $%.2f: %s", o.str("pay"), o.f("total"), strings.Join(names, ", "))
+		if d := o.f("donation"); d > 0 {
+			lbl += fmt.Sprintf(" (includes $%.2f donation)", d)
+		}
+		return lbl, nil
 	case "void_sale":
 		// A deleted checkout: its pieces go back where they were sold from (or to the center
 		// if that tablet's event is over). The op carries the lines so replay needs nothing else.
@@ -242,6 +264,18 @@ func (s *Store) applyExtra(o Op, t float64) (string, error) {
 			}
 			s.add(to, id, n, false, t)
 			names = append(names, fmt.Sprintf("%d × %s", n, s.itemLabel(id)))
+		}
+		rets, _ := o["returns"].([]any)
+		for _, l := range rets {
+			m, ok := l.(map[string]any)
+			if !ok {
+				continue
+			}
+			lo := Op(m)
+			id := s.resolve(lo.str("id"))
+			if n := lo.num("n"); n > 0 && s.items[id] != nil {
+				s.add(to, id, -n, false, t)
+			}
 		}
 		return fmt.Sprintf("Sale deleted, %s put back: %s", s.locName(to), strings.Join(names, ", ")), nil
 	}
@@ -292,7 +326,7 @@ func (s *Store) record(raw []byte, t float64, dev string) {
 		}
 	case "sale":
 		lines, _ := o["lines"].([]any)
-		tx := Tx{ID: o.str("txid"), T: t, Dev: dev, EID: o.str("eid"), Loc: o.str("loc"), Pay: o.str("pay"), Total: o.f("total"), Given: o.f("given"), Change: o.f("change"), Photo: o.str("photo")}
+		tx := Tx{ID: o.str("txid"), T: t, Dev: dev, EID: o.str("eid"), Loc: o.str("loc"), Pay: o.str("pay"), Total: o.f("total"), Given: o.f("given"), Change: o.f("change"), Photo: o.str("photo"), Lines: []TxLine{}}
 		for _, l := range lines {
 			m, ok := l.(map[string]any)
 			if !ok {
@@ -308,8 +342,30 @@ func (s *Store) record(raw []byte, t float64, dev string) {
 				rr.Price, rr.Has = p, true
 			}
 			s.an = append(s.an, rr)
-			tx.Lines = append(tx.Lines, TxLine{ID: lo.str("id"), Name: lo.str("name"), N: n, Price: lo.f("price"), Left: lo.num("left")})
+			tx.Lines = append(tx.Lines, TxLine{ID: lo.str("id"), Name: lo.str("name"), N: n, Price: lo.f("price"), List: lo.f("list"), Left: lo.num("left")})
 		}
+		rets, _ := o["returns"].([]any)
+		for _, l := range rets {
+			m, ok := l.(map[string]any)
+			if !ok {
+				continue
+			}
+			lo := Op(m)
+			n := lo.num("n")
+			if n <= 0 {
+				continue
+			}
+			rr := AnRec{T: t, ID: lo.str("id"), Kind: 'u', N: n, Pay: tx.Pay, EID: tx.EID, Dev: dev, AtEv: tx.Loc != "" && tx.Loc != "center"}
+			if p, ok := m["price"].(float64); ok {
+				rr.Price, rr.Has = p, true
+			}
+			s.an = append(s.an, rr)
+			tx.Returns = append(tx.Returns, TxLine{ID: lo.str("id"), Name: lo.str("name"), N: n, Price: lo.f("price"), Left: lo.num("left")})
+		}
+		if d, ok := o["discount"].(map[string]any); ok {
+			tx.Discount, tx.DiscountPct = Op(d).str("name"), Op(d).f("pct")
+		}
+		tx.Donation = o.f("donation")
 		s.txs = append(s.txs, tx)
 		return
 	case "void_sale":
@@ -327,6 +383,9 @@ func (s *Store) record(raw []byte, t float64, dev string) {
 			for _, l := range tx.Lines {
 				s.an = append(s.an, AnRec{T: t, ID: l.ID, Kind: 'u', N: l.N, Price: l.Price, Has: true, Pay: tx.Pay, EID: tx.EID, Dev: dev, AtEv: tx.Loc != "" && tx.Loc != "center"})
 			}
+			for _, l := range tx.Returns {
+				s.an = append(s.an, AnRec{T: t, ID: l.ID, Kind: 'o', N: l.N, Price: l.Price, Has: true, Pay: tx.Pay, EID: tx.EID, Dev: dev, AtEv: tx.Loc != "" && tx.Loc != "center"})
+			}
 		}
 		return
 	default:
@@ -340,23 +399,28 @@ type TxLine struct {
 	ID    string  `json:"id"`
 	Name  string  `json:"name"`
 	N     int     `json:"n"`
-	Price float64 `json:"price"`
+	Price float64 `json:"price"`          // what they paid each (after any discount)
+	List  float64 `json:"list,omitempty"` // the price before the discount
 	Left  int     `json:"left"`
 }
 type Tx struct {
-	ID     string   `json:"id"`
-	T      float64  `json:"t"`
-	Dev    string   `json:"device"`
-	EID    string   `json:"eid"`
-	Event  string   `json:"event"`
-	Loc    string   `json:"loc"`
-	Pay    string   `json:"pay"`
-	Total  float64  `json:"total"`
-	Given  float64  `json:"given"`
-	Change float64  `json:"change"`
-	Photo  string   `json:"photo"`
-	Lines  []TxLine `json:"lines"`
-	Voided bool     `json:"voided,omitempty"`
+	ID          string   `json:"id"`
+	T           float64  `json:"t"`
+	Dev         string   `json:"device"`
+	EID         string   `json:"eid"`
+	Event       string   `json:"event"`
+	Loc         string   `json:"loc"`
+	Pay         string   `json:"pay"`
+	Total       float64  `json:"total"`
+	Given       float64  `json:"given"`
+	Change      float64  `json:"change"`
+	Photo       string   `json:"photo"`
+	Lines       []TxLine `json:"lines"`
+	Returns     []TxLine `json:"returns,omitempty"` // brought back (a swap or return)
+	Discount    string   `json:"discount,omitempty"`
+	DiscountPct float64  `json:"discount_pct,omitempty"`
+	Donation    float64  `json:"donation,omitempty"`
+	Voided      bool     `json:"voided,omitempty"`
 }
 
 func (o Op) f(k string) float64 {
@@ -558,6 +622,7 @@ func (s *Store) sales(now float64) (top []SalesRow, slow []SalesRow, months []Mo
 }
 
 type EvItem struct {
+	ID       string  `json:"id"`
 	Item     string  `json:"item"`
 	Price    float64 `json:"price"`
 	HasPrice bool    `json:"has_price"`
@@ -570,22 +635,23 @@ type EvItem struct {
 }
 
 type EvReport struct {
-	ID       string    `json:"id"`
-	Name     string    `json:"name"`
-	Date     string    `json:"date"`
-	Notes    string    `json:"notes"`
-	Tablets  []string  `json:"tablets"`
-	Packed   int       `json:"packed"`
-	Sold     int       `json:"sold"`
-	Returned int       `json:"returned"`
-	Cash     float64   `json:"cash"`
-	Card     float64   `json:"card"`
-	Other    float64   `json:"other"`
-	Total    float64   `json:"total"`
-	Best     string    `json:"best"`
-	BusyHour string    `json:"busy_hour"`
-	Items    []*EvItem `json:"items"`
-	Active   bool      `json:"active"`
+	ID        string    `json:"id"`
+	Name      string    `json:"name"`
+	Date      string    `json:"date"`
+	Notes     string    `json:"notes"`
+	Tablets   []string  `json:"tablets"`
+	Packed    int       `json:"packed"`
+	Sold      int       `json:"sold"`
+	Returned  int       `json:"returned"`
+	Cash      float64   `json:"cash"`
+	Card      float64   `json:"card"`
+	Other     float64   `json:"other"`
+	Total     float64   `json:"total"`
+	Donations float64   `json:"donations"` // included in cash, card and total
+	Best      string    `json:"best"`
+	BusyHour  string    `json:"busy_hour"`
+	Items     []*EvItem `json:"items"`
+	Active    bool      `json:"active"`
 }
 
 func (s *Store) eventReports() []*EvReport {
@@ -620,7 +686,7 @@ func (s *Store) eventReports() []*EvReport {
 		}
 		it := itemsBy[a.EID][id]
 		if it == nil {
-			it = &EvItem{Item: s.itemLabel(id)}
+			it = &EvItem{ID: id, Item: s.itemLabel(id)}
 			if itm := s.items[id]; itm != nil {
 				it.Price, it.HasPrice = s.priceOf(itm.Path)
 			}
@@ -665,6 +731,21 @@ func (s *Store) eventReports() []*EvReport {
 			hours[a.EID][time.Unix(int64(a.T), 0).Hour()] += n
 		}
 	}
+	for _, tx := range s.txs {
+		if tx.Voided || tx.EID == "" || tx.Donation <= 0 || (s.events[tx.EID] != nil && s.events[tx.EID].Deleted) {
+			continue
+		}
+		r := get(tx.EID)
+		r.Donations += tx.Donation
+		switch tx.Pay {
+		case "cash":
+			r.Cash += tx.Donation
+		case "card":
+			r.Card += tx.Donation
+		default:
+			r.Other += tx.Donation
+		}
+	}
 	list := []*EvReport{}
 	for eid, r := range out {
 		for _, it := range itemsBy[eid] {
@@ -694,6 +775,7 @@ func (s *Store) eventReports() []*EvReport {
 		}
 		sort.Strings(r.Tablets)
 		r.Cash, r.Card, r.Other = math.Round(r.Cash*100)/100, math.Round(r.Card*100)/100, math.Round(r.Other*100)/100
+		r.Donations = math.Round(r.Donations*100) / 100
 		r.Total = math.Round((r.Cash+r.Card+r.Other)*100) / 100
 		for _, k := range s.kits {
 			if k.Active && k.EID == eid {

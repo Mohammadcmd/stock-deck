@@ -23,6 +23,8 @@ const ICON = {
   camera: '<path d="M4 8h3.5l2-3h5l2 3H20v11H4z"/><circle cx="12" cy="13.5" r="3.5"/>',
   more: '<circle cx="5.5" cy="12" r="1"/><circle cx="12" cy="12" r="1"/><circle cx="18.5" cy="12" r="1"/>',
   plus: '<path d="M12 5v14M5 12h14"/>',
+  lock: '<rect x="5" y="10.5" width="14" height="10" rx="1.5"/><path d="M8 10.5V7.5a4 4 0 0 1 8 0v3"/>',
+  unlock: '<rect x="5" y="10.5" width="14" height="10" rx="1.5"/><path d="M8 10.5V7.5a4 4 0 0 1 7.6-1.7"/>',
   list: '<path d="M8 6h12M8 12h12M8 18h12"/><path d="M4 6h.5M4 12h.5M4 18h.5"/>',
   file: '<path d="M6 3h8l4 4v14H6z"/><path d="M14 3v4h4"/>',
   sheet: '<rect x="4" y="3" width="16" height="18" rx="1.5"/><path d="M4 9h16M4 15h16M10 3v18"/>',
@@ -70,7 +72,7 @@ function leafCard(it, showPath) {
   if (sess) {
     const c = sess.counts[it.id], k = sess.kind;
     const shown = c == null ? null : (k === 'receive' ? '+' + c : k === 'remove' ? '−' + c : c);
-    const info = { receive: `${it.qty} now`, remove: `${it.qty} now`, count: `System says ${it.qty}`, pack: `${it.qty} at the center` }[k];
+    const info = { receive: `${it.qty} now`, remove: `${it.qty} now`, count: `System says ${it.qty}`, pack: `${it.qty} at the center${typeof packSuggestion === 'function' && packSuggestion(it.id) ? `. Bring about ${packSuggestion(it.id)}` : ''}` }[k];
     return card({ ...base, cls: `item tally ${c == null ? '' : 'done'} ${size ? 'size' : ''}`, tag: shown, tagCls: 'tally', sub: info });
   }
   if (atEvent()) {
@@ -115,14 +117,14 @@ function hero(path) {
   const big = atEvent() ? `<b>${mine}</b> with you` : `<b>${center}</b> at the center`;
   const small = atEvent() ? `${center} at the center` : (away ? `${away} out at events` : '');
   return `<section class="hero">
-    <button class="hero-photo" data-act="photoHere" title="Photo">${artInner(path, true)}${photos[key(path)] ? '' : `<span class="addph">${ic('camera')}Add photo</span>`}</button>
+    ${isLeader() ? `<button class="hero-photo" data-act="photoHere" title="Photo">${artInner(path, true)}${photos[key(path)] ? '' : `<span class="addph">${ic('camera')}Add photo</span>`}</button>` : `<div class="hero-photo">${artInner(path, true)}</div>`}
     <div class="hero-info"><h1>${esc(last(path))}</h1>
       <p class="hero-stats">${big}${small ? `<span>${small}</span>` : ''}</p>
-      <div class="hero-btns">
+      ${!isLeader() ? (priceOf(path) != null ? `<p class="hero-price">${money(priceOf(path))}${locOf(path) ? `<span>Spot ${esc(locOf(path))}</span>` : ''}</p>` : '') : `<div class="hero-btns">
         ${atEvent() || sess ? '' : `<button class="hbtn" data-act="typeHere">${ic('type')}Type numbers</button>`}
         ${photos[key(path)] ? `<button class="hbtn" data-act="photoHere">${ic('camera')}Change photo</button>` : ''}
         ${atEvent() ? '' : `<button class="hbtn" data-act="priceHere">${ic('sell')}${ownPrice(path) != null ? money(ownPrice(path)) : priceOf(path) != null ? money(priceOf(path)) : 'Set price'}</button><button class="hbtn" data-act="locHere">${ic('grid')}${locOf(path) ? 'Spot ' + esc(locOf(path)) : 'Set spot'}</button>`}
-        <button class="hbtn" data-act="folderMenu">${ic('more')}${design ? 'Design settings' : 'Folder settings'}</button></div></div></section>`;
+        <button class="hbtn" data-act="folderMenu">${ic('more')}${design ? 'Design settings' : 'Folder settings'}</button></div>`}</div></section>`;
 }
 function renderDeck() {
   const kids = children(nav);
@@ -139,7 +141,7 @@ function renderDeck() {
     html += `<h2 class="sec">Categories</h2>`;
     if (!kids.length) html += `<p class="empty">Nothing here yet. Tap Add to make your first category, like Shirts, Toys or Books. Or open Menu, then Import a list.</p>`;
   }
-  html += `<div class="cardgrid">${kids.map(c => (c.leaf && !c.sub) ? leafCard(c.leaf, false) : folderCard(c, nav.concat(c.name))).join('')}${(!atEvent() || sess) ? addCard() : ''}</div>`;
+  html += `<div class="cardgrid">${kids.map(c => (c.leaf && !c.sub) ? leafCard(c.leaf, false) : folderCard(c, nav.concat(c.name))).join('')}${(!atEvent() || sess) && isLeader() ? addCard() : ''}</div>`;
   return html;
 }
 
@@ -203,6 +205,7 @@ function renderSide() {
       ${nb('gCount', 'count', 'Count shelf', g && gridMode === 'count')}
       ${nb('pTags', 'scan', 'Print stickers', view === 'tags', tags ? `<em>${tags}</em>` : '')}
       ${nb('pEvents', 'event', 'Events', view === 'events', today ? '<em>today</em>' : '')}
+      ${nb('pDiscounts', 'sell', 'Discounts', view === 'discounts')}
       ${nb('pLocs', 'home', 'Locations', view === 'locs')}
       <div class="navsec">Keep an eye on</div>
       ${nb('pOrder', 'warn', 'Order more', view === 'order')}
@@ -221,13 +224,16 @@ function renderSide() {
   }
   const rb = (act, icon, label, on, extra = '') => `<button class="rail ${on ? 'on' : ''} ${extra}" data-act="${act}">${ic(icon)}<small>${label}</small></button>`;
   const k = sess && sess.kind;
+  const L = isLeader();
+  const tail = L ? rb('menu', 'menu', 'Menu') + rb('leaderDone', 'lock', 'Done', false, 'lead') : rb('leader', 'unlock', 'Leader');
   let html = rb('home', 'home', 'Home', !nav.length && !k && view === 'browse');
   if (atEvent()) {
-    html += rb('pack', 'pack', 'Pack', k === 'pack') + rb('scan', 'scan', 'Scan') +
-      `<span class="railgap"></span>` + rb('eventEnd', 'back', 'Back at center', false, 'ev') + rb('menu', 'menu', 'Menu');
+    html += (L ? rb('pack', 'pack', 'Pack', k === 'pack') : '') + rb('scan', 'scan', 'Scan') +
+      `<span class="railgap"></span>` + rb('eventEnd', 'back', 'Back at center', false, 'ev') + tail;
   } else {
-    html += rb('sell', 'sell', 'Sell', typeof centerSell !== 'undefined' && centerSell && !k) + rb('receive', 'receive', 'Receive', k === 'receive') + rb('remove', 'remove', 'Take out', k === 'remove') + rb('count', 'count', 'Count', k === 'count') +
-      rb('type', 'type', 'Type', view === 'grid') + rb('scan', 'scan', 'Scan') + `<span class="railgap"></span>` + rb('event', 'event', 'Event') + rb('menu', 'menu', 'Menu');
+    html += rb('sell', 'sell', 'Sell', typeof centerSell !== 'undefined' && centerSell && !k) +
+      (L ? rb('receive', 'receive', 'Receive', k === 'receive') + rb('remove', 'remove', 'Take out', k === 'remove') + rb('count', 'count', 'Count', k === 'count') + rb('type', 'type', 'Type', view === 'grid') : '') +
+      rb('scan', 'scan', 'Scan') + `<span class="railgap"></span>` + rb('event', 'event', 'Event') + tail;
   }
   s.innerHTML = `<div class="rail-logo"><span class="logo-tag"></span></div>${html}`;
 }
@@ -456,6 +462,16 @@ function openItem(id) {
     sheet.dataset.for = id;
     const src = photoSrc(artFor(it.path, false));
     const sized = isSize(last(it.path)) && it.path.length > 1;
+    if (!isLeader()) {
+      // Volunteers: what it is, how many, the price, and one button.
+      const pr = priceOf(it.path), spot = locOf(it.path);
+      sheet.innerHTML = head(sized ? `${it.path[it.path.length - 2]}, size ${last(it.path)}` : last(it.path), it.path.slice(0, sized ? -2 : -1).join(' / ')) + `
+        <div class="itemtop"><div class="itemphoto ${src ? 'hasimg' : ''}">${src ? `<img src="${src}" alt="">` : artInner(it.path, false)}</div>
+          <div class="itemnum"><span class="bigtag ${stockClass(q)}"><b>${q}</b></span><p class="stocknote muted">${esc(note)}</p></div></div>
+        <p class="vinfo">${pr != null ? `<b>${money(pr)}</b>` : '<span class="muted">No price yet. Ask a leader.</span>'}${spot ? `<span>Spot ${esc(spot)}</span>` : ''}</p>
+        ${q > 0 ? `<button class="btn primary wide addcart" data-addcart="1">${ic('sell')}Add to the sale</button>` : ''}`;
+      return;
+    }
     sheet.innerHTML = head(sized ? `${it.path[it.path.length - 2]}, size ${last(it.path)}` : last(it.path), it.path.slice(0, sized ? -2 : -1).join(' / ')) + `
       <div class="itemtop"><button class="itemphoto ${src ? 'hasimg' : ''}" id="phBtn">${src ? `<img src="${src}" alt="">` : `${ic('camera')}<span>Add photo</span>`}</button>
         <div class="itemnum"><span class="bigtag ${stockClass(q)}"><b>${q}</b></span><p class="stocknote muted">${esc(note)}</p></div></div>
@@ -479,7 +495,7 @@ function openItem(id) {
     if (e.target.id === 'prBtn') { openPrice(photoTarget(it), false); return; }
     if (e.target.id === 'locBtn') { openLoc(photoTarget(it)); return; }
     if (e.target.id === 'tagBtn') { queueTags(id, 1); commit(); toast('Added a sticker to Print stickers'); return; }
-    if (e.target.closest('[data-addcart]')) { addToCart(id); closeModal(); return; }
+    if (e.target.closest('[data-addcart]')) { if (!atEvent() && typeof centerSell !== 'undefined' && !centerSell) { centerSell = true; save('inv.centerSell', true); } closeModal(); addToCart(id); render(); return; }
     const d = e.target.closest('[data-d]');
     if (d) {
       const n = +d.dataset.d;
@@ -879,7 +895,7 @@ function openEventEnd() {
     const row = x => `<div class="rrow ${x.n < 0 ? 'diff' : ''}" data-open="${x.it.id}"><span class="rthumb">${artInner(x.it.path, false)}</span><span class="rname">${esc(x.it.path.join(' / '))}</span><span class="rnums"><b>${x.n}</b></span></div>`;
     const cashN = Object.values(event.log).reduce((s, v) => s + (v.cash || 0), 0), cardN = Object.values(event.log).reduce((s, v) => s + (v.card || 0), 0), moneyT = Object.values(event.log).reduce((s, v) => s + (v.money || 0), 0);
     $('#sheet').innerHTML = head(event.name, `Started ${new Date(event.start).toLocaleString([], { weekday: 'short', hour: 'numeric', minute: '2-digit' })}`) + `
-      <div class="evnums"><span><b>${soldN}</b> sold</span><span><b>${cashN}</b> paid cash</span><span><b>${cardN}</b> paid by card</span><span><b>${money(moneyT) || '$0'}</b> total</span></div>
+      <div class="evnums"><span><b>${soldN}</b> sold</span><span><b>${cashN}</b> paid cash</span><span><b>${cardN}</b> paid by card</span>${event.donations ? `<span><b>${money(event.donations)}</b> donations</span>` : ''}<span><b>${money(moneyT + (event.donations || 0)) || '$0'}</b> total</span></div>
       <h3>Sold: ${soldN}</h3><div class="rlist">${sold.map(row).join('') || '<p class="muted">Nothing sold yet.</p>'}</div>
       <h3>Still with you: ${leftN}</h3><div class="rlist">${left.map(row).join('') || '<p class="muted">Nothing left.</p>'}</div>
       <p class="muted small">Tap a row to fix a number first. Sales reach the laptop as soon as this tablet is on the center WiFi.</p>
@@ -933,7 +949,7 @@ function handleCode(code, src) {
   if (!it) {
     vibrate([60, 60, 60]);
     if (src) log(`<span class="down">${esc(code)} isn't in the inventory yet.</span> <button class="btn small" data-newcode="${esc(code)}">Add it</button>`);
-    else if (!atEvent()) { closeModal(); openAdd({ barcode: code }); toast("New barcode. Add the item it's on."); }
+    else if (!atEvent() && isLeader()) { closeModal(); openAdd({ barcode: code }); toast("New barcode. Add the item it's on."); }
     else toast(`${code} isn't in the inventory`);
     return;
   }

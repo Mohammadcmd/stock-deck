@@ -106,11 +106,11 @@ ACT.delFor = el => {
 document.addEventListener('click', e => {
   const b = e.target.closest('[data-void]'); if (!b) return;
   const t = ((report && report.transactions) || []).find(x => x.id === b.dataset.void); if (!t) return;
-  const pcs = t.lines.reduce((s, l) => s + l.n, 0);
+  const pcs = (t.lines || []).reduce((s, l) => s + l.n, 0);
   const kit = t.loc && t.loc !== 'center' && kits[t.loc] && kits[t.loc].active ? t.loc : 'center';
   const where = kit === 'center' ? 'the center' : 'the tablet at ' + (t.event || 'the event');
   if (!confirm(`Delete this ${money(t.total) || '$0'} ${t.pay} sale? ${plural(pcs, 'piece')} go back to ${where}${t.pay === 'cash' ? ', and give back the cash if they returned it' : '. Refund the card payment on Givebutter yourself'}.`)) return;
-  push({ type: 'void_sale', txid: t.id, to: kit, lines: t.lines.map(l => ({ id: l.id, n: l.n })) });
+  push({ type: 'void_sale', txid: t.id, to: kit, lines: (t.lines || []).map(l => ({ id: l.id, n: l.n })), returns: (t.returns || []).length ? t.returns.map(l => ({ id: l.id, n: l.n })) : undefined });
   commit(); t.voided = true; render(); toast('Sale deleted. Stock put back');
   setTimeout(() => getReport(true).then(() => render()), 1500);
 });
@@ -158,6 +158,21 @@ function updateAction(install, btn) {
     closeModal(); openMenu();
   }).catch(() => toast("Couldn't check for updates"));
 }
+
+// ---------- packing hints: how many of each sold at the last few events ----------
+let packSugg = null, packSuggAt = -1;
+function packSuggestion(id) {
+  if (typeof report === 'undefined' || !report || !report.events) return 0;
+  if (packSuggAt !== reportAt) {
+    packSuggAt = reportAt; packSugg = {};
+    const past = report.events.filter(e => e.sold > 0 && !e.active).sort((a, b) => (b.date || '').localeCompare(a.date || '')).slice(0, 5);
+    for (const e of past) for (const it of e.items || []) if (it.id && it.sold > 0) packSugg[it.id] = (packSugg[it.id] || 0) + it.sold;
+    for (const k in packSugg) packSugg[k] = Math.ceil(packSugg[k] / past.length * 1.25); // average, plus a little extra
+  }
+  return (packSugg && packSugg[id]) || 0;
+}
+const _startSess = startSess;
+startSess = function (kind) { _startSess(kind); if (kind === 'pack' && apiUrl('api/report')) getReport(true).then(() => render()).catch(() => { }); };
 
 // ---------- tablets open on "What event is this for?" ----------
 let invChosen = false;
