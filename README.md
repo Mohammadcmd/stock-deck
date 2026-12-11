@@ -54,7 +54,7 @@ To check you have the real file, compare its fingerprint with `exe_sha256` in [d
 
 ## 3. Everyday use
 
-**Volunteers and leaders.** Tablets start in a simple view for volunteers: **Home**, **Sell**, **Scan** and **Event**. Tapping an item shows how many there are, the price and **Add to the sale**. The rest (receive, take out, count, type numbers, packing, settings) is under **Leader**: tap it and enter the tablet PIN. Tap **Done** when you finish, or it locks by itself after 15 minutes without use.
+**Volunteers and leaders.** Tablets ask volunteers one question at a time: *What are they buying?* → *Which one?* → *Which size?* → *Added. Add something else, or pay?* Scanning a tag skips straight to *Added*. At an event, only what's packed shows up. Small buttons at the top do **Swap or return**, **Donation** and **Check stock**. Everything else (receive, take out, count, type numbers, packing, settings) is under **Leader**: tap it and enter the tablet PIN. Tap **Done** when you finish, or it locks by itself after 15 minutes without use.
 
 | I want to… | Laptop | Tablet |
 |---|---|---|
@@ -135,7 +135,7 @@ The laptop checks this GitHub page every 6 hours. When a newer version is here, 
 
 Tablets get their update from the laptop. When it has a newer tablet app, the tablet shows **Update the app**. Tap it, then **Install** when Android asks. The first time, Android may ask you to allow Stock Deck to install apps.
 
-Laptops already on 3.5 or later update to 3.8 by themselves. Then their tablets show **Update the app**.
+Laptops already on 3.5 or later update to 3.9 by themselves. Then their tablets show **Update the app**.
 
 *One-time step:* laptops and tablets running a version older than 3.5 don't have the updater yet. Download and install this version by hand once; after that it updates itself.
 

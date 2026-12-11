@@ -8,6 +8,7 @@ Object.assign(ICON, {
 
 // ---------- Back: a big button at the bottom, the Android back button, or a swipe from the left edge ----------
 function canGoBack() {
+  if (typeof guidedOn === 'function' && guidedOn()) return false; // the guided screens have their own Back
   return nav.length > 0 || !!query.trim() || view !== 'browse';
 }
 function goBack() {

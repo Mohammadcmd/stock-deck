@@ -101,6 +101,7 @@ function render() {
   if (query.trim()) { g.className = 'searchview'; g.innerHTML = renderSearch(); return; }
   if (typeof PAGES !== 'undefined' && PAGES[view]) { g.className = 'pageview'; PAGES[view](g); return; }
   if (view === 'grid') { g.className = 'matrixview'; renderMatrix(g); return; }
+  if (typeof guidedOn === 'function' && guidedOn()) { renderGuided(g); return; }
   g.className = DESK ? 'deskview' : 'deckview';
   g.innerHTML = DESK ? renderDesk() : renderDeck();
 }
@@ -231,7 +232,7 @@ function renderSide() {
     html += (L ? rb('pack', 'pack', 'Pack', k === 'pack') : '') + rb('scan', 'scan', 'Scan') +
       `<span class="railgap"></span>` + rb('eventEnd', 'back', 'Back at center', false, 'ev') + tail;
   } else {
-    html += rb('sell', 'sell', 'Sell', typeof centerSell !== 'undefined' && centerSell && !k) +
+    html += (L ? rb('sell', 'sell', 'Sell', typeof centerSell !== 'undefined' && centerSell && !k) : '') +
       (L ? rb('receive', 'receive', 'Receive', k === 'receive') + rb('remove', 'remove', 'Take out', k === 'remove') + rb('count', 'count', 'Count', k === 'count') + rb('type', 'type', 'Type', view === 'grid') : '') +
       rb('scan', 'scan', 'Scan') + `<span class="railgap"></span>` + rb('event', 'event', 'Event') + tail;
   }
@@ -247,7 +248,7 @@ function renderTop() {
   $('#evChip').innerHTML = atEvent() ? `<button class="evchip" data-act="eventEnd">At ${esc(event.name)}</button>` : '';
   document.body.classList.toggle('at-event', atEvent());
   const b = $('#banner');
-  if (atEvent() && !sess) {
+  if (atEvent() && !sess && !(typeof guidedOn === 'function' && guidedOn())) {
     const n = Object.values(kits[MY_KIT]?.stock || {}).reduce((a, x) => a + Math.max(0, x), 0);
     b.hidden = false; b.className = quickSell ? 'evbanner quick' : 'evbanner';
     b.className = 'evbanner';

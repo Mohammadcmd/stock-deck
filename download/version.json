@@ -1,7 +1,7 @@
 {
-  "build": 8,
-  "version": "3.8",
-  "exe_sha256": "c03ff237214273b82b3ed3c5aa85cc9a66d23403c6fae97f60d66a387edd89e7",
-  "apk_sha256": "420cb54e3cc08fa28cf849b31ea2ccd956427aea53535071c0aa91a8a47bdd1b",
-  "notes": "Simple volunteer view (leader tools behind the PIN), discounts, swaps and returns, donations, and packing hints."
+  "build": 9,
+  "version": "3.9",
+  "exe_sha256": "089e6ea8c932467627d620779ff4bb74654b44b2f9d99bec954999c790aa44f5",
+  "apk_sha256": "43075f1e1797c35e39f6ccfba604cbf0761b13e66b69b5c2fdf4933642ef37a9",
+  "notes": "Volunteers get one question at a time: what, which one, which size, then add more or pay. Light and warm look."
 }

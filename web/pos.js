@@ -12,7 +12,7 @@ let cart = load('inv.cart', []);       // [{ id, n, ret }]  ret: they're bringin
 let centerSell = load('inv.centerSell', false);
 let returning = false;                 // the next tapped item is one they're bringing back
 const saveCart = () => save('inv.cart', cart);
-const sellMode = () => !sess && view === 'browse' && !DESK && (atEvent() || centerSell);
+const sellMode = () => !sess && view === 'browse' && !DESK && (atEvent() || centerSell || !isLeader()); // volunteers are always selling
 const cartQty = id => cart.filter(l => l.id === id && !l.ret).reduce((s, l) => s + l.n, 0);
 const backQty = id => cart.filter(l => l.id === id && l.ret).reduce((s, l) => s + l.n, 0);
 const stockHere = id => atEvent() ? kitQty(MY_KIT, id) : (items[id] ? items[id].qty : 0);
@@ -30,7 +30,10 @@ function addToCart(id) {
   if (returning) {
     const l = cart.find(x => x.id === id && x.ret);
     if (l) l.n++; else cart.push({ id, n: 1, ret: true });
+    const guided = typeof guidedOn === 'function' && guidedOn();
+    if (guided) guidedAdded(it);
     returning = false; saveCart(); vibrate(15); renderCart();
+    if (guided) { render(); return; }
     toast(`${tagTitle(it)} is coming back. Now tap what they're taking instead.`);
     return;
   }
@@ -42,6 +45,7 @@ function addToCart(id) {
   const l = cart.find(x => x.id === id && !x.ret);
   if (l) l.n++; else cart.push({ id, n: 1 });
   saveCart(); vibrate(15); renderCart();
+  if (typeof guidedOn === 'function' && guidedOn()) { guidedAdded(it); render(); return; }
   const ln = document.querySelector(`[data-cl="${id}"]`); if (ln) { ln.classList.remove('flash'); void ln.offsetWidth; ln.classList.add('flash'); }
 }
 // Lines with prices; with a discount, `price` is what they pay each and `list` the normal price.
@@ -57,7 +61,7 @@ const sumOf = lines => r2(lines.reduce((s, l) => s + l.sum, 0));
 
 function renderCart() {
   let el = $('#cart');
-  const on = sellMode();
+  const on = sellMode() && !(typeof guidedOn === 'function' && guidedOn()); // the guided screens show the sale at the top
   document.body.classList.toggle('selling', on);
   if (!on) { if (el) el.hidden = true; return; }
   if (!el) { el = document.createElement('aside'); el.id = 'cart'; document.body.appendChild(el); el.addEventListener('click', cartClick); }
