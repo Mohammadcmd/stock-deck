@@ -156,7 +156,8 @@ function dcard(path, leaves, isSingle) {
       <div class="dmeta"><button class="metabtn ${priceOf(ppath) == null ? 'missing' : ''}" data-act="priceFor" data-p="${encP(ppath)}">${priceOf(ppath) != null ? money(priceOf(ppath)) : 'No price'}</button><button class="metabtn" data-act="locFor" data-p="${encP(ppath)}">${locOf(ppath) ? 'Spot ' + esc(locOf(ppath)) : 'No spot'}</button>${isSingle && leaves[0].barcode ? `<span class="muted small">Barcode ${esc(leaves[0].barcode)}</span>` : ''}</div>
       <div class="chips">${sorted.map(it => `<button class="sz ${stockClass(it.qty)}" data-item="${it.id}" title="${esc(it.path.join(' / '))}">${isSingle ? '' : `<b>${esc(last(it.path))}</b>`}<span>${it.qty}</span>${awayQty(it.id) ? `<i title="out at events">+${awayQty(it.id)}</i>` : ''}</button>`).join('')}</div>
     </div>
-    <div class="dtotal"><b>${total}</b><small>${isSingle ? 'in stock' : 'in stock, all sizes'}${away ? `<br>${away} out at events` : ''}</small></div></div>`;
+    <div class="dtotal"><b>${total}</b><small>${isSingle ? 'in stock' : 'in stock, all sizes'}${away ? `<br>${away} out at events` : ''}</small></div>
+    <button class="dtrash" data-act="delFor" data-p="${encP(ppath)}" data-single="${isSingle ? 1 : ''}" title="Delete ${esc(last(path))}" aria-label="Delete ${esc(last(path))}">${ic('trash')}</button></div>`;
 }
 function renderDesk() {
   const kids = children(nav);
@@ -235,6 +236,7 @@ function renderTop() {
   nav.forEach((s, i) => parts.push(`<span class="sep">/</span><button class="crumb" data-depth="${i + 1}">${esc(s)}</button>`));
   $('#crumbs').innerHTML = parts.join('');
   $('#backBtn').hidden = !nav.length;
+  if (window.renderFab) renderFab();
   const c = $('#crumbs'); c.scrollLeft = c.scrollWidth;
   $('#evChip').innerHTML = atEvent() ? `<button class="evchip" data-act="eventEnd">At ${esc(event.name)}</button>` : '';
   document.body.classList.toggle('at-event', atEvent());
@@ -463,11 +465,11 @@ function openItem(id) {
          <div class="adjrow"><span class="adjlbl">Receive</span><div class="adj">${[1, 5, 10].map(n => `<button class="adjbtn pos" data-d="${n}">+${n}</button>`).join('')}</div></div>`}
       <div class="setrow"><input id="setN" type="number" inputmode="numeric" placeholder="${atEvent() ? 'How many you have right now' : 'The exact number on the shelf'}"><button class="btn" id="setBtn">Set</button></div>
       ${atEvent() ? `<div class="setrow"><input id="packN" type="number" inputmode="numeric" placeholder="Brought more from the center? How many"><button class="btn" id="packBtn">Add</button></div>` : ''}
-      <details class="more"><summary>Rename, barcode or delete</summary>
+      <details class="more"><summary>Rename or barcode</summary>
         <label for="renameIn">Name</label><div class="setrow"><input id="renameIn" value="${esc(last(it.path))}"><button class="btn" id="renameBtn">Rename</button></div>
         <label for="bcIn">Barcode or ISBN</label><div class="setrow"><input id="bcIn" value="${esc(it.barcode)}" placeholder="Scan or type"><button class="btn" id="bcBtn">Save barcode</button></div>
-        <button class="btn danger wide" id="delBtn">Delete from the inventory</button>
-      </details>`;
+      </details>
+      <button class="btn danger wide delitem" id="delBtn">${ic('trash')}Delete ${esc(sized ? `size ${last(it.path)}` : last(it.path))}</button>`;
   }, () => { delete sheet.dataset.for; });
   sheet.onclick = e => {
     const it = items[id]; if (!it) return;
@@ -1072,7 +1074,7 @@ async function openSheetSetup() {
     const connected = !!st.url;
     $('#sheet').innerHTML = head('Google Sheet backup') + `
       ${connected ? `<div class="statusbox ${st.error ? 'bad' : 'good'}"><b>${st.error ? "The last backup didn't go through." : 'Backing up to your Google Sheet.'}</b>
-        <span>${st.error ? esc(st.error) : `Last backup ${when(st.last_ok)}. It updates about 10 seconds after any change, and every 10 minutes.`}</span></div>` :
+        <span>${st.error ? esc(st.error) : `Last backup ${when(st.last_ok)}. It updates about 10 seconds after any change, and every 10 minutes. Edits you make in the Inventory tab (qty, price, location, or a new row with qty filled in last) come back here within about 30 seconds${st.pulled ? `. ${plural(st.pulled, 'edit')} brought in so far, last ${when(st.pulled_at)}` : ''}.`}</span></div>` :
         `<p>Keep a copy of the whole inventory in a Google Sheet that updates by itself. If this laptop ever breaks, download the sheet's Inventory tab as a CSV and import it on a new laptop.</p>`}
       <ol class="steps">
         <li>Make a new Google Sheet (sheets.new) and name it something like <b>Stock Deck backup</b>.</li>
@@ -1136,7 +1138,8 @@ async function openMenu() {
   let info = null, laptop = null;
   const onLaptop = !IN_APP && ['localhost', '127.0.0.1'].includes(location.hostname);
   if (!IN_APP || settings.server) { try { info = await (await net(apiUrl('api/info'), { timeout: 1500 })).json(); } catch { } }
-  if (onLaptop) { try { laptop = await (await net('api/laptop', { timeout: 1500 })).json(); } catch { } }
+  let upd = null;
+  if (onLaptop) { try { laptop = await (await net('api/laptop', { timeout: 1500 })).json(); } catch { } try { upd = await (await net('api/update', { timeout: 1500 })).json(); } catch { } }
   openModal(() => {
     const total = Object.values(items).reduce((s, i) => s + Math.max(0, i.qty), 0);
     const addr = info && info.ips && info.ips.length ? info.ips[0] : null;
@@ -1155,6 +1158,8 @@ async function openMenu() {
         <button class="btn wide" id="mLow">${ic('warn')}Running low</button>
         <button class="btn wide" id="mHist">${ic('history')}History</button></div>`}
       <div class="menu"><button class="btn wide" id="mSync">Sync now</button>${IN_APP ? '<button class="btn wide" id="mServer">Center laptop address</button>' : ''}${pinOn() ? '<button class="btn wide" id="mLock">Lock this tablet</button>' : ''}${DESK ? `<button class="btn wide" id="mPin">${appSettings.pin_hash ? 'Change the tablet PIN' : 'Set a tablet PIN'}</button><button class="btn wide" id="mCard">Card payment link (Givebutter)</button>` : ''}</div>
+      ${!DESK && typeof tabletUpdate === 'function' && tabletUpdate() ? `<div class="statusbox warn"><b>A newer tablet app is ready</b><span>The center laptop has a newer version of Stock Deck.</span><button class="btn primary" id="mUpdate">Update the tablet app</button></div>` : ''}
+      ${upd ? updateBox(upd) : ''}
       ${laptop && laptop.windows ? `<div class="laptopbox"><h3>This laptop</h3>
         <label class="check"><input type="checkbox" id="lpAuto" ${laptop.autostart ? 'checked' : ''}> Start Stock Deck when this laptop turns on</label>
         <p class="muted small">Closing this window doesn't stop Stock Deck. It keeps running so the tablets can sync. Open it again from the Stock Deck icon on the Desktop or in the Start menu.</p>
@@ -1184,6 +1189,9 @@ async function openMenu() {
     if (id === 'mLow') openLow();
     if (id === 'mHist') openHistory();
     if (id === 'mServer') openSetup(false);
+    if (id === 'mUpdate') installTabletUpdate();
+    if (id === 'upCheck' || id === 'upInstall') updateAction(id === 'upInstall', b);
+    if (e.target.id === 'upAuto') net('api/update', { method: 'POST', body: JSON.stringify({ auto: e.target.checked }) }).then(() => toast(e.target.checked ? 'Updates install by themselves' : "Updates won't install by themselves"));
     if (id === 'mSync') sync().then(ok => toast(ok ? 'Synced' : "Can't reach the center laptop"));
     if (id === 'lowBtn') { settings.low = parseInt($('#lowIn').value, 10) || 0; save('inv.settings', settings); render(); toast('Saved'); }
     if (id === 'devBtn') { const v = $('#devIn').value.trim(); if (v) { deviceName = v.slice(0, 40); save('inv.device', deviceName); if (atEvent()) { push({ type: 'kit_info', loc: MY_KIT, name: deviceName }); commit(); } toast('Saved'); } }

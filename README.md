@@ -86,9 +86,29 @@ The laptop shows them under **Transactions**. To change the card link, go to **S
 
 Each event's results (sold, cash, card, total, best seller, busiest hour, every item) are on the laptop under **Events** and in the Google Sheet.
 
-## 7. Tablet PIN
+## 7. Getting around, deleting, refreshing
+
+- **Back:** the big **Back** button at the bottom left, the tablet's own back button, or swipe in from the left edge of the screen.
+- **Refresh:** at the top of any screen, pull down and let go. The tablet syncs with the laptop right away. On the laptop, click the **Synced** dot.
+- **Delete:**
+  - An item or size: tap it, then **Delete** at the bottom.
+  - On the laptop, the trash can at the end of each row deletes that design (all its sizes) or item.
+  - A whole folder: open its **Settings**.
+  - A planned event: open it under **Events**.
+  - Something in the sale: the trash can next to it.
+  - A finished checkout: on the laptop under **Transactions**, click **Delete**. Its pieces go back into stock and the money comes off the reports. Refund a card payment on Givebutter yourself.
+
+## 8. Tablet PIN
 
 On the laptop, go to **Settings → Set a tablet PIN**. The tablets then ask for it when Stock Deck opens and after 15 minutes without use. The laptop never asks. The PIN isn't stored in this repo.
+
+## Updates
+
+The laptop checks this GitHub page every 6 hours. When a newer version is here, it downloads it, checks it against the fingerprint in `download/version.json`, swaps it in and restarts. This takes a few seconds and waits until nobody is in the middle of a sale. The old copy is kept as `StockDeck.old.exe` next to it. You can turn this off or **Check now** in **Settings → Updates** on the laptop.
+
+Tablets get their update from the laptop. When it has a newer tablet app, the tablet shows **Update the app**. Tap it, then **Install** when Android asks. The first time, Android may ask you to allow Stock Deck to install apps.
+
+*One-time step:* laptops and tablets running a version older than 3.5 don't have the updater yet. Download and install this version by hand once; after that it updates itself.
 
 ## Where the data lives
 
@@ -102,7 +122,9 @@ Nothing needs the internet. Each tablet also keeps its own full copy, so it work
 
 ## Google Sheet backup and reports (recommended)
 
-On the laptop, click **Google Sheet backup** in the sidebar and follow the 4 steps there. The sheet gets these tabs: **Inventory**, **Transactions**, **Order more** (selling fast and will run out in about 2 weeks), **Sales**, **Not selling**, **Sales by month**, **Events** (every event and its totals), **At events**, **Recent changes**, and **one tab per event**. Each event's tab shows only on the event day and is hidden before and after, so nothing is lost. Use the sheet's **Stock Deck** menu to show them all. If you set up the script before, paste the new one and redeploy: **Deploy → Manage deployments → Edit → New version**. You make a sheet, paste a small script, deploy it, and paste its address back into Stock Deck. After that the sheet updates by itself about 10 seconds after any change.
+On the laptop, click **Google Sheet backup** in the sidebar and follow the 4 steps there. The sheet gets these tabs: **Inventory**, **Transactions**, **Order more** (selling fast and will run out in about 2 weeks), **Sales**, **Not selling**, **Sales by month**, **Events** (every event and its totals), **At events**, **Recent changes**, and **one tab per event**. Each event's tab shows only on the event day and is hidden before and after, so nothing is lost. Use the sheet's **Stock Deck** menu to show them all.
+
+**Editing in the sheet:** in the **Inventory** tab you can change **qty**, **price** or **location**, and Stock Deck picks it up within about 30 seconds. A changed qty adds or takes away the difference, so a sale made at the same moment isn't lost. To add something new, type a row at the bottom and **fill in qty last**; rows without a qty are left alone. Deleting rows in the sheet does nothing, so delete in Stock Deck. Edits show in History as made by "Google Sheet". If you set up the script before, paste the new one and redeploy: **Deploy → Manage deployments → Edit → New version**. You make a sheet, paste a small script, deploy it, and paste its address back into Stock Deck. After that the sheet updates by itself about 10 seconds after any change.
 
 If the laptop ever breaks: open the sheet, go to **File → Download → CSV** on the *Inventory* tab, then **Import a list → Replace** on the new laptop.
 The script is also in this repo: `templates/google-sheet-backup.gs`.

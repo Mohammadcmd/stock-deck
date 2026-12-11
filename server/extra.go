@@ -5,6 +5,7 @@ package main
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"math"
 	"sort"
@@ -207,6 +208,37 @@ func (s *Store) applyExtra(o Op, t float64) (string, error) {
 			names = append(names, fmt.Sprintf("%d × %s", n, s.itemLabel(id)))
 		}
 		return fmt.Sprintf("Sale, %s $%.2f: %s", o.str("pay"), o.f("total"), strings.Join(names, ", ")), nil
+	case "void_sale":
+		// A deleted checkout: its pieces go back where they were sold from (or to the center
+		// if that tablet's event is over). The op carries the lines so replay needs nothing else.
+		txid := o.str("txid")
+		if txid == "" {
+			return "", errors.New("no sale id")
+		}
+		if s.voided[txid] {
+			return "(sale was already deleted)", nil
+		}
+		to := o.str("to")
+		if to == "" {
+			to = "center"
+		}
+		lines, _ := o["lines"].([]any)
+		names := []string{}
+		for _, l := range lines {
+			m, ok := l.(map[string]any)
+			if !ok {
+				continue
+			}
+			lo := Op(m)
+			id := s.resolve(lo.str("id"))
+			n := lo.num("n")
+			if n <= 0 || s.items[id] == nil {
+				continue
+			}
+			s.add(to, id, n, false, t)
+			names = append(names, fmt.Sprintf("%d × %s", n, s.itemLabel(id)))
+		}
+		return fmt.Sprintf("Sale deleted, %s put back: %s", s.locName(to), strings.Join(names, ", ")), nil
 	}
 	return "", fmt.Errorf("unknown change type %q", o.str("type"))
 }
@@ -275,6 +307,23 @@ func (s *Store) record(raw []byte, t float64, dev string) {
 		}
 		s.txs = append(s.txs, tx)
 		return
+	case "void_sale":
+		txid := o.str("txid")
+		if s.voided[txid] {
+			return
+		}
+		s.voided[txid] = true
+		for i := range s.txs {
+			if s.txs[i].ID != txid {
+				continue
+			}
+			s.txs[i].Voided = true
+			tx := s.txs[i]
+			for _, l := range tx.Lines {
+				s.an = append(s.an, AnRec{T: t, ID: l.ID, Kind: 'u', N: l.N, Price: l.Price, Has: true, Pay: tx.Pay, EID: tx.EID, Dev: dev, AtEv: tx.Loc != "" && tx.Loc != "center"})
+			}
+		}
+		return
 	default:
 		return
 	}
@@ -295,13 +344,14 @@ type Tx struct {
 	Dev    string   `json:"device"`
 	EID    string   `json:"eid"`
 	Event  string   `json:"event"`
-	Loc    string   `json:"-"`
+	Loc    string   `json:"loc"`
 	Pay    string   `json:"pay"`
 	Total  float64  `json:"total"`
 	Given  float64  `json:"given"`
 	Change float64  `json:"change"`
 	Photo  string   `json:"photo"`
 	Lines  []TxLine `json:"lines"`
+	Voided bool     `json:"voided,omitempty"`
 }
 
 func (o Op) f(k string) float64 {

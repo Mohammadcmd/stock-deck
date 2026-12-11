@@ -187,6 +187,7 @@ function applyOp(S, op) {
     }
     case 'setting': { if (op.key === 'pin_hash' || op.key === 'card_link') { if (op.value) se[op.key] = op.value; else delete se[op.key]; } break; }
     case 'sale': { for (const l of op.lines || []) { const id = R(l.id); if (st[id] && l.n > 0) add(op.loc, id, -l.n, false); } break; }
+    case 'void_sale': { for (const l of op.lines || []) { const id = R(l.id); if (st[id] && l.n > 0) add(op.to || 'center', id, l.n, false); } break; }
     case 'folder': {
       const p = cleanPath(op.path); if (!p.length) return;
       if (typeof op.sizes === 'boolean') fo[key(p)] = op.sizes; else delete fo[key(p)];
@@ -259,6 +260,7 @@ async function sync() {
     }
     persist();
     online = true; lastSync = Date.now(); save('inv.lastSync', lastSync);
+    if (window.onSyncInfo) onSyncInfo(j);
     syncing = false;
     if (changed) { recompute(); render(); if (sheetRefresh) sheetRefresh(); } else renderSync();
     if (pending.length && batch.length === 1000) setTimeout(sync, 50);

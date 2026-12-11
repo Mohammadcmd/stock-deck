@@ -82,3 +82,8 @@ foreach ($p in @([Environment]::GetFolderPath('Desktop'), (Join-Path $env:APPDAT
 }
 
 const isWindows = true
+
+// hideWindow starts the updated copy on its own, so it keeps running after this one exits.
+func hideWindow(cmd *exec.Cmd) {
+	cmd.SysProcAttr = &syscall.SysProcAttr{HideWindow: true, CreationFlags: 0x00000008 | 0x00000200} // DETACHED_PROCESS | CREATE_NEW_PROCESS_GROUP
+}

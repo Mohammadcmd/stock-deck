@@ -48,7 +48,8 @@ function renderCart() {
         <span class="rthumb">${artInner(l.it.path, false)}</span>
         <span class="cname">${esc(l.name)}<small>${l.price == null ? '<b class="down">No price</b>' : money(l.price) + ' each'}</small></span>
         <span class="cqty"><button data-cq="${l.id}" data-d="-1" aria-label="One less">−</button><b>${l.n}</b><button data-cq="${l.id}" data-d="1" aria-label="One more">+</button></span>
-        <span class="csum">${l.price == null ? '' : money(l.sum)}</span></div>`).join('') || '<p class="muted cart-empty">Tap items to add them to this sale.</p>'}</div>
+        <span class="csum">${l.price == null ? '' : money(l.sum)}</span>
+        <button class="crm" data-crm="${l.id}" aria-label="Remove ${esc(l.name)} from the sale" title="Remove">${ic('trash')}</button></div>`).join('') || '<p class="muted cart-empty">Tap items to add them to this sale.</p>'}</div>
     <div class="cart-foot">${noPrice ? `<p class="small down">${plural(noPrice, 'item')} without a price count as $0. Set prices on the laptop.</p>` : ''}
       <div class="ctotal"><span>${plural(pcs, 'item')}</span><b>${money(total) || '$0'}</b></div>
       <button class="btn primary checkout" id="checkoutBtn" ${lines.length ? '' : 'disabled'}>Checkout</button></div>`;
@@ -61,6 +62,8 @@ function cartClick(e) {
     l.n += +q.dataset.d; if (l.n <= 0) cart = cart.filter(x => x !== l);
     saveCart(); renderCart(); return;
   }
+  const rm = e.target.closest('[data-crm]');
+  if (rm) { cart = cart.filter(x => x.id !== rm.dataset.crm); saveCart(); renderCart(); return; }
   if (e.target.id === 'cartClear' && confirm('Clear this sale?')) { cart = []; saveCart(); renderCart(); return; }
   if (e.target.id === 'checkoutBtn') openCheckout();
   if (e.target.closest('.cart-head') && window.innerWidth < 1000) $('#cart').classList.toggle('open');
@@ -146,12 +149,13 @@ PAGES.tx = g => {
   const r = report;
   const when = t => new Date(t * 1000).toLocaleString([], { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
   g.innerHTML = pageHead('Transactions', 'Every checkout from the tablets, newest first. Card sales have a photo of the buyer\'s payment confirmation.') + (!r ? '<p class="empty">Loading. This needs the center laptop.</p>' :
-    (r.transactions || []).length ? `<table class="rtable txtable"><tr><th>When</th><th>Where</th><th>Bought</th><th>Total</th><th>Paid</th><th>Proof</th></tr>${r.transactions.map(t => `<tr>
+    (r.transactions || []).length ? `<table class="rtable txtable"><tr><th>When</th><th>Where</th><th>Bought</th><th>Total</th><th>Paid</th><th>Proof</th><th></th></tr>${r.transactions.map(t => `<tr class="${t.voided ? 'voided' : ''}">
       <td>${esc(when(t.t))}<div class="muted small">${esc(t.device)}</div></td><td>${esc(t.event || '')}</td>
       <td>${(t.lines || []).map(l => `${l.n} × ${esc(l.name)} <span class="muted small">(${l.left} left)</span>`).join('<br>')}</td>
       <td><b>${money(t.total) || '$0'}</b></td>
       <td>${t.pay === 'cash' ? `Cash<div class="muted small">gave ${money(t.given)}, change ${money(t.change) || '$0'}</div>` : 'Card'}</td>
-      <td>${t.photo ? `<button class="proofthumb" data-proof="${esc(t.photo)}"><img src="${photoSrc(t.photo) || apiUrl('api/photo/' + t.photo + '.jpg')}" alt="Payment confirmation"></button>` : ''}</td></tr>`).join('')}</table>`
+      <td>${t.photo ? `<button class="proofthumb" data-proof="${esc(t.photo)}"><img src="${photoSrc(t.photo) || apiUrl('api/photo/' + t.photo + '.jpg')}" alt="Payment confirmation"></button>` : ''}</td>
+      <td>${t.voided ? '<span class="muted small">Deleted, stock put back</span>' : `<button class="btn small danger" data-void="${esc(t.id)}">${ic('trash')}Delete</button>`}</td></tr>`).join('')}</table>`
       : '<p class="empty">No checkouts yet.</p>');
   getReport().then(x => { if (x && x !== r && view === 'tx') PAGES.tx($('#grid')); });
 };

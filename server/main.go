@@ -107,12 +107,13 @@ type Store struct {
 	version  int
 	applied  int
 	seen     map[string]bool
+	voided   map[string]bool
 	history  []LogLine
 }
 
 func newStore(dir string) *Store {
 	return &Store{dir: dir, items: map[string]*Item{}, byPath: map[string]string{}, aliases: map[string]string{},
-		kits: map[string]*Kit{}, devices: map[string]*Device{}, photos: map[string]string{}, folders: map[string]bool{}, attrs: map[string]*Attr{}, events: map[string]*EventDef{}, tags: map[string]int{}, settings: map[string]string{}, seen: map[string]bool{}}
+		kits: map[string]*Kit{}, devices: map[string]*Device{}, photos: map[string]string{}, folders: map[string]bool{}, attrs: map[string]*Attr{}, events: map[string]*EventDef{}, tags: map[string]int{}, settings: map[string]string{}, seen: map[string]bool{}, voided: map[string]bool{}}
 }
 
 func key(p []string) string   { return strings.Join(p, SEP) }
@@ -654,7 +655,7 @@ type SyncReq struct {
 func (s *Store) state() map[string]any {
 	sn := s.snapshot()
 	return map[string]any{"items": sn.Items, "aliases": sn.Aliases, "kits": sn.Kits, "devices": sn.Devices, "photos": sn.Photos, "folders": sn.Folders, "attrs": sn.Attrs, "events": sn.Events, "tags": sn.Tags, "settings": sn.Settings,
-		"version": sn.Version, "server_time": now()}
+		"version": sn.Version, "server_time": now(), "build": buildNum(), "apk_build": buildNum()}
 }
 
 func (s *Store) sync(req SyncReq) (map[string]any, error) {
@@ -871,6 +872,7 @@ func main() {
 	dataDir := flag.String("data", "", "folder for the inventory data (default: StockDeck-data next to the program)")
 	noBrowser := flag.Bool("no-browser", false, "don't open the laptop screen automatically")
 	background := flag.Bool("background", false, "run without opening a window (used when Windows starts)")
+	afterUpdate := flag.Bool("after-update", false, "started by the updater; wait for the old copy to stop")
 	flag.Parse()
 	if *dataDir == "" {
 		*dataDir = filepath.Join(exeDir(), "StockDeck-data")
@@ -878,6 +880,9 @@ func main() {
 	appURL := fmt.Sprintf("http://localhost:%d/?desk=1", *port)
 	openWindow := !*noBrowser && !*background
 
+	if *afterUpdate {
+		waitForPortFree(*port)
+	}
 	// Already running (e.g. started with Windows)? Just open the window.
 	if alreadyRunning(*port) {
 		if openWindow {
@@ -902,6 +907,8 @@ func main() {
 		fail("could not read the inventory data in " + *dataDir + ": " + err.Error())
 	}
 	go st.backupLoop()
+	upd := newUpdater(*dataDir, os.Args[1:])
+	go upd.loop(st)
 
 	mux := http.NewServeMux()
 	mux.HandleFunc("/api/ping", func(w http.ResponseWriter, r *http.Request) {
@@ -1086,7 +1093,7 @@ func main() {
 				}
 			}
 			if req.Test || (req.URL != nil && *req.URL != "") {
-				if err := sheet.push(st); err != nil {
+				if err := sheet.pushOrPull(st); err != nil {
 					out := sheet.status()
 					out["error"] = err.Error()
 					writeJSON(w, 200, out)
@@ -1095,6 +1102,30 @@ func main() {
 			}
 		}
 		writeJSON(w, 200, sheet.status())
+	})
+	mux.HandleFunc("/api/update", func(w http.ResponseWriter, r *http.Request) {
+		if !fromThisComputer(r) {
+			writeJSON(w, 403, map[string]string{"error": "only on the center laptop"})
+			return
+		}
+		if r.Method == http.MethodPost {
+			var req struct {
+				Auto    *bool `json:"auto"`
+				Check   bool  `json:"check"`
+				Install bool  `json:"install"`
+			}
+			json.NewDecoder(r.Body).Decode(&req)
+			if req.Auto != nil {
+				upd.setAuto(*req.Auto)
+			}
+			if req.Check || req.Install {
+				rv, err := upd.check()
+				if err == nil && req.Install && rv.Build > buildNum() {
+					go upd.install(rv)
+				}
+			}
+		}
+		writeJSON(w, 200, upd.status())
 	})
 	mux.HandleFunc("/api/quit", func(w http.ResponseWriter, r *http.Request) {
 		if !fromThisComputer(r) || r.Method != http.MethodPost {
@@ -1110,8 +1141,9 @@ func main() {
 	if err != nil {
 		fail(fmt.Sprintf("Stock Deck can't start because port %d is being used by another program.", *port))
 	}
+	upd.listener = ln
 	ips := lanIPs()
-	log.Printf("Stock Deck running on port %d. Tablets connect to: %v. Data: %s", *port, ips, *dataDir)
+	log.Printf("Stock Deck build %s running on port %d. Tablets connect to: %v. Data: %s", appBuild, *port, ips, *dataDir)
 	if !isWindows {
 		fmt.Printf("\n  Stock Deck is running.\n  Tablets connect to: %s\n  Laptop screen: %s\n\n", strings.Join(ips, ", "), appURL)
 	}
@@ -1119,6 +1151,9 @@ func main() {
 		go func() { time.Sleep(500 * time.Millisecond); openAppWindow(appURL) }()
 	}
 	if err := http.Serve(ln, cors(mux)); err != nil {
+		if upd.Restarting() {
+			select {} // the updater exits this copy once the new one is starting
+		}
 		fail(err.Error())
 	}
 }

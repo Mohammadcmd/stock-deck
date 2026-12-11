@@ -2,6 +2,8 @@ package com.stockdeck.app;
 
 import android.Manifest;
 import android.app.Activity;
+import android.app.DownloadManager;
+import android.database.Cursor;
 import android.content.Context;
 import android.content.Intent;
 import android.content.pm.PackageManager;
@@ -37,6 +39,11 @@ import java.util.Map;
 
 /** Stock Deck tablet app: shows the built-in inventory app and talks to the center laptop. */
 public class MainActivity extends Activity {
+    /** Fallback when the built-in download doesn't work: let the browser fetch the app. */
+    void openInBrowser(String url) {
+        try { startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(url)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)); } catch (Exception ignored) { }
+    }
+
     private static final String HOST = "appassets.androidplatform.net";
     private static final int REQ_CAMERA = 1, REQ_FILE = 2;
     private WebView web;
@@ -262,6 +269,50 @@ public class MainActivity extends Activity {
 
         @JavascriptInterface
         public String version() { return "1.1"; }
+
+        /** This app's build number, compared with the laptop's to offer updates. */
+        @JavascriptInterface
+        public int build() {
+            try { return getPackageManager().getPackageInfo(getPackageName(), 0).versionCode; } catch (Exception e) { return 0; }
+        }
+
+        /** Download the newer app from the laptop and open Android's installer for it. */
+        @JavascriptInterface
+        public void installUpdate(final String url) {
+            new Thread(new Runnable() {
+                public void run() {
+                    try {
+                        final DownloadManager dm = (DownloadManager) getSystemService(Context.DOWNLOAD_SERVICE);
+                        DownloadManager.Request rq = new DownloadManager.Request(Uri.parse(url));
+                        rq.setTitle("Stock Deck update");
+                        rq.setMimeType("application/vnd.android.package-archive");
+                        rq.setDestinationInExternalFilesDir(MainActivity.this, null, "StockDeck-" + System.currentTimeMillis() + ".apk");
+                        rq.setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE);
+                        final long id = dm.enqueue(rq);
+                        for (int i = 0; i < 600; i++) {
+                            Thread.sleep(1000);
+                            Cursor c = dm.query(new DownloadManager.Query().setFilterById(id));
+                            int st = -1;
+                            if (c != null) { if (c.moveToFirst()) st = c.getInt(c.getColumnIndex(DownloadManager.COLUMN_STATUS)); c.close(); }
+                            if (st == DownloadManager.STATUS_SUCCESSFUL) {
+                                final Uri u = dm.getUriForDownloadedFile(id);
+                                runOnUiThread(new Runnable() {
+                                    public void run() {
+                                        Intent in = new Intent(Intent.ACTION_VIEW);
+                                        in.setDataAndType(u, "application/vnd.android.package-archive");
+                                        in.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_ACTIVITY_NEW_TASK);
+                                        try { startActivity(in); } catch (Exception e) { openInBrowser(url); }
+                                    }
+                                });
+                                return;
+                            }
+                            if (st == DownloadManager.STATUS_FAILED) break;
+                        }
+                    } catch (Exception ignored) { }
+                    runOnUiThread(new Runnable() { public void run() { openInBrowser(url); } });
+                }
+            }).start();
+        }
 
         /** Print a page (sticker sheets) with Android's printing, which works with most WiFi printers. */
         @JavascriptInterface

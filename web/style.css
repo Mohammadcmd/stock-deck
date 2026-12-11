@@ -438,3 +438,35 @@ body.selling #main { margin-right: 340px; }
   .cart-foot { display: flex; align-items: center; } .ctotal { margin: 0 16px 0 0; flex: 1; } .btn.checkout { width: 220px; }
   .cardpay { flex-direction: column; align-items: flex-start; } .cardpay .steps { margin: 10px 0 0; }
 }
+
+/* ---------- Back button, pull to refresh, delete buttons, updates ---------- */
+.fabback { position: fixed; left: 110px; bottom: 20px; z-index: 8; display: flex; align-items: center; gap: 8px; min-height: 60px; padding: 0 26px 0 18px; border-radius: 30px;
+  background: var(--paper); color: var(--paper-ink); font: 700 22px/1 var(--cond); box-shadow: 0 6px 18px rgba(0,0,0,.35); }
+.fabback .ic { width: 26px; height: 26px; stroke-width: 2.4; }
+.fabback:active { transform: translateY(1px); }
+.fabback[hidden] { display: none; }
+.desk .fabback { left: 272px; min-height: 48px; font-size: 19px; padding: 0 20px 0 14px; background: var(--action); color: var(--action-ink); box-shadow: 0 4px 12px rgba(0,0,0,.18); }
+#grid { padding-bottom: 150px; }
+@media (max-width: 1000px) { .fabback { left: 92px; } }
+
+#ptr { position: fixed; top: 0; left: 50%; z-index: 20; display: flex; align-items: center; gap: 8px; padding: 10px 16px; border-radius: 22px;
+  background: var(--paper); color: var(--paper-ink); font: 600 16px var(--body); opacity: 0; transform: translate(-50%, -56px); pointer-events: none; box-shadow: 0 4px 14px rgba(0,0,0,.3); }
+#ptr .ic { width: 20px; height: 20px; }
+#ptr.spin .ic { animation: ptrspin .8s linear infinite; }
+@keyframes ptrspin { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) { #ptr.spin .ic { animation: none; } }
+
+.dtrash { flex: none; align-self: stretch; width: 44px; display: flex; align-items: center; justify-content: center; border-radius: 5px; color: var(--muted); }
+.dtrash .ic { width: 20px; height: 20px; }
+.dtrash:hover, .dtrash:focus-visible { background: #fbe9e5; color: #b8321f; }
+.delitem { margin-top: 18px; display: flex; align-items: center; justify-content: center; gap: 8px; }
+.delitem .ic { width: 20px; height: 20px; }
+.crm { flex: none; width: 34px; height: 34px; margin-left: 4px; display: flex; align-items: center; justify-content: center; border-radius: 5px; color: var(--muted); }
+.crm .ic { width: 18px; height: 18px; }
+.crm:active, .crm:hover { color: var(--red); background: var(--shelf2); }
+.txtable tr.voided td { color: var(--muted); text-decoration: line-through; }
+.txtable tr.voided td:last-child { text-decoration: none; }
+.txtable .btn.small .ic { width: 16px; height: 16px; }
+.updchip { margin-right: 10px; padding: 6px 12px; border-radius: 16px; background: var(--yellow); color: var(--paper-ink); font: 600 15px var(--body); }
+.statusbox.warn { border-left-color: var(--yellow); background: rgba(242,193,78,.12); }
+.statusbox .btn { margin-top: 10px; align-self: flex-start; }

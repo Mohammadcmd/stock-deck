@@ -5,6 +5,11 @@
  * If you're updating an older copy of this script: Deploy → Manage deployments → Edit (pencil) →
  * Version: New version → Deploy. The address stays the same.
  *
+ * Two-way: change a qty, price or location in the Inventory tab (or type a new row at the bottom,
+ * filling in qty last) and the laptop brings it into Stock Deck within about 30 seconds. A changed qty adds or takes away
+ * the difference, so sales made in the meantime aren't lost. Deleting rows here does nothing;
+ * delete items in Stock Deck.
+ *
  * Tabs it keeps up to date: Inventory (same columns as the import template, so it can be re-imported),
  * Order more, Sales, Not selling, Sales by month, Events, At events, Recent changes,
  * and one tab per event. An event's tab is shown only on the event day; it's hidden (not deleted)
@@ -21,8 +26,39 @@ function doPost(e) {
     if (data.key !== key) return reply({ ok: false, error: 'this sheet is already connected to a different Stock Deck laptop' });
 
     var ss = SpreadsheetApp.getActiveSpreadsheet();
+    if (data.action === 'pull') {
+      // The laptop asks every 30 seconds. Nothing edited: answer right away.
+      if (!props.getProperty('STOCKDECK_DIRTY')) return reply({ ok: true, dirty: false });
+      var inv = ss.getSheetByName('Inventory');
+      var vals = inv ? inv.getDataRange().getDisplayValues() : [];
+      props.deleteProperty('STOCKDECK_DIRTY');
+      if (vals.length < 1) return reply({ ok: true, dirty: false });
+      return reply({ ok: true, dirty: true, header: vals[0], rows: vals.slice(1) });
+    }
+    // Edits the laptop hasn't picked up yet: don't write over them. The laptop pulls, then sends again.
+    if (props.getProperty('STOCKDECK_DIRTY')) return reply({ ok: false, dirty: true });
+
     var note = 'Updated ' + data.updated + ' by Stock Deck';
-    writeTab(ss, 'Inventory', data.inventory, note);
+    // Rows someone is still typing (no qty yet) are kept below the inventory, not wiped.
+    var partial = [];
+    var oldInv = ss.getSheetByName('Inventory');
+    if (oldInv && oldInv.getLastRow() > 1) {
+      var old = oldInv.getDataRange().getDisplayValues();
+      var oh = old[0].map(function (h) { return String(h).toLowerCase(); });
+      if (oh.join('|') === data.inventory.header.join('|')) {
+        var qc = oh.indexOf('qty'), ic = oh.indexOf('id');
+        old.slice(1).forEach(function (r) {
+          if (r[ic] === '' && r[qc] === '' && r.some(function (v) { return v !== ''; })) partial.push(r);
+        });
+      }
+    }
+    writeTab(ss, 'Inventory', data.inventory, 'You can edit qty, price and location here, or add a row at the bottom (fill in qty last). Stock Deck picks it up in about 30 seconds. ' + note);
+    var invSh = ss.getSheetByName('Inventory');
+    var idCol = data.inventory.header.length;
+    if (partial.length) invSh.getRange(data.inventory.rows.length + 2, 1, partial.length, idCol).setValues(partial);
+    invSh.showColumns(1, invSh.getMaxColumns());
+    invSh.getRange(1, idCol, invSh.getMaxRows(), 1).setNumberFormat('@');
+    invSh.hideColumns(idCol); // Stock Deck's own id for each row; leave it alone
     writeTab(ss, 'Transactions', data.transactions, 'Every checkout, newest first. ' + note);
     writeTab(ss, 'Order more', data.order, 'Selling fast and will run out in about 2 weeks or less. ' + note);
     writeTab(ss, 'Sales', data.sales, note);
@@ -76,6 +112,16 @@ function doPost(e) {
   } finally {
     lock.releaseLock();
   }
+}
+
+// Runs by itself whenever a person edits the sheet. Marks the Inventory tab as edited so the
+// laptop picks the change up. (Changes the laptop writes don't trigger this.)
+function onEdit(e) {
+  try {
+    if (e && e.range && e.range.getSheet().getName() === 'Inventory' && e.range.getRow() > 1) {
+      PropertiesService.getScriptProperties().setProperty('STOCKDECK_DIRTY', String(Date.now()));
+    }
+  } catch (err) {}
 }
 
 function fit(r, width) { r = r.slice(0, width); while (r.length < width) r.push(''); return r; }

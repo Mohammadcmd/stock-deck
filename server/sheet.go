@@ -13,10 +13,12 @@ import (
 	"fmt"
 	"io"
 	"log"
+	"math"
 	"net/http"
 	"os"
 	"path/filepath"
 	"sort"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -38,12 +40,27 @@ type Sheet struct {
 	changedV int
 	changeAt time.Time
 	kick     chan bool
+	last     map[string]SheetRow // what the Inventory tab showed after the last good push
+	lastPull time.Time
+	pulled   int // edits brought in from the sheet, for the status line
+	pulledAt time.Time
+}
+
+// SheetRow is one Inventory row as it was last written, so edits made in the sheet
+// can be told apart from changes Stock Deck made itself.
+type SheetRow struct {
+	Qty   int    `json:"q"`
+	Price string `json:"p"`
+	Loc   string `json:"l"`
 }
 
 func newSheet(dir string) *Sheet {
 	sh := &Sheet{dir: dir, pushedV: -1, kick: make(chan bool, 1)}
 	if b, err := os.ReadFile(filepath.Join(dir, "sheet.json")); err == nil {
 		json.Unmarshal(b, &sh.cfg)
+	}
+	if b, err := os.ReadFile(filepath.Join(dir, "sheet-last.json")); err == nil {
+		json.Unmarshal(b, &sh.last)
 	}
 	return sh
 }
@@ -81,7 +98,8 @@ func (sh *Sheet) status() map[string]any {
 		}
 		return float64(t.Unix())
 	}
-	return map[string]any{"url": sh.cfg.URL, "last_ok": ts(sh.lastOK), "last_try": ts(sh.lastTry), "error": sh.lastErr}
+	return map[string]any{"url": sh.cfg.URL, "last_ok": ts(sh.lastOK), "last_try": ts(sh.lastTry), "error": sh.lastErr,
+		"pulled": sh.pulled, "pulled_at": ts(sh.pulledAt)}
 }
 
 func cellRow(cols ...any) []any { return cols }
@@ -103,7 +121,7 @@ func (s *Store) sheetPayload() map[string]any {
 	for i := 5; i <= depth; i++ {
 		head = append(head, fmt.Sprintf("level%d", i))
 	}
-	head = append(head, "qty", "at_events", "barcode", "price", "location")
+	head = append(head, "qty", "at_events", "barcode", "price", "location", "id")
 	rows := [][]any{}
 	for _, it := range list {
 		row := make([]any, 0, depth+3)
@@ -121,7 +139,7 @@ func (s *Store) sheetPayload() map[string]any {
 		if p, ok := s.priceOf(it.Path); ok {
 			price = p
 		}
-		rows = append(rows, append(row, it.Qty, away, it.Barcode, price, s.locOf(it.Path)))
+		rows = append(rows, append(row, it.Qty, away, it.Barcode, price, s.locOf(it.Path), it.ID))
 	}
 	evRows := [][]any{}
 	for _, k := range s.kits {
@@ -247,6 +265,17 @@ func (sh *Sheet) push(st *Store) error {
 	v := st.version
 	st.mu.Unlock()
 	payload["key"] = cfg.Key
+	shown := map[string]SheetRow{}
+	if inv, ok := payload["inventory"].(map[string]any); ok {
+		head, _ := inv["header"].([]any)
+		rows, _ := inv["rows"].([][]any)
+		n := len(head)
+		for _, r := range rows {
+			if len(r) == n {
+				shown[fmt.Sprint(r[n-1])] = SheetRow{Qty: r[n-6].(int), Price: cellStr(r[n-3]), Loc: cellStr(r[n-2])}
+			}
+		}
+	}
 	body, _ := json.Marshal(payload)
 	c := http.Client{Timeout: 60 * time.Second}
 	r, err := c.Post(cfg.URL, "application/json", bytes.NewReader(body))
@@ -258,10 +287,15 @@ func (sh *Sheet) push(st *Store) error {
 		r.Body.Close()
 		var res struct {
 			OK    bool   `json:"ok"`
+			Dirty bool   `json:"dirty"`
 			Error string `json:"error"`
 		}
 		if json.Unmarshal(b, &res) != nil {
 			perr = errors.New("Google answered with a page instead of the backup script. Check the web app address, and that it's deployed with access set to \"Anyone\"")
+		} else if res.Dirty {
+			// Someone edited the sheet since we last looked: bring those edits in first,
+			// so this push doesn't write over them.
+			return errSheetDirty
 		} else if !res.OK {
 			perr = errors.New("the sheet's script said: " + res.Error)
 		}
@@ -273,6 +307,9 @@ func (sh *Sheet) push(st *Store) error {
 		sh.lastErr = ""
 		sh.lastOK = time.Now()
 		sh.pushedV = v
+		sh.last = shown
+		b, _ := json.Marshal(shown)
+		os.WriteFile(filepath.Join(sh.dir, "sheet-last.json"), b, 0o600)
 	}
 	sh.mu.Unlock()
 	if perr != nil {
@@ -301,9 +338,217 @@ func (sh *Sheet) loop(st *Store) {
 		if v != sh.changedV {
 			sh.changedV, sh.changeAt = v, time.Now()
 		}
-		due := (v != pushed && time.Since(sh.changeAt) > 10*time.Second) || time.Since(lastOK) > 10*time.Minute
-		if due && time.Since(lastTry) > 30*time.Second || (due && v != pushed && time.Since(lastTry) > 10*time.Second) {
-			sh.push(st)
+		pulledNow := false
+		if time.Since(sh.lastPull) > pullEvery {
+			sh.lastPull = time.Now()
+			if n, err := sh.pull(st); err == nil && n > 0 {
+				pulledNow = true
+			}
+		}
+		due := (v != pushed && time.Since(sh.changeAt) > 10*time.Second) || time.Since(lastOK) > 10*time.Minute || pulledNow
+		if due && time.Since(lastTry) > 30*time.Second || (due && v != pushed && time.Since(lastTry) > 10*time.Second) || pulledNow {
+			sh.pushOrPull(st)
 		}
 	}
+}
+
+var errSheetDirty = errors.New("sheet has new edits")
+
+// How often the laptop asks the sheet whether anyone edited it. The script answers in a
+// fraction of a second when nothing changed, so this stays well inside Google's daily limits.
+var pullEvery = 30 * time.Second
+
+func cellStr(v any) string {
+	switch x := v.(type) {
+	case nil:
+		return ""
+	case float64:
+		return strconv.FormatFloat(x, 'f', -1, 64)
+	default:
+		return strings.TrimSpace(fmt.Sprint(x))
+	}
+}
+
+// pushOrPull pushes; if the sheet has edits we haven't seen, it brings them in and pushes again.
+func (sh *Sheet) pushOrPull(st *Store) error {
+	err := sh.push(st)
+	if err == errSheetDirty {
+		sh.lastPull = time.Now()
+		if _, perr := sh.pull(st); perr != nil {
+			return perr
+		}
+		err = sh.push(st)
+		if err == errSheetDirty {
+			err = nil // edited again in the meantime; the next round picks it up
+		}
+	}
+	return err
+}
+
+func parseQty(s string) (int, bool) {
+	s = strings.ReplaceAll(strings.TrimSpace(s), ",", "")
+	if s == "" {
+		return 0, false
+	}
+	f, err := strconv.ParseFloat(s, 64)
+	if err != nil || f < 0 || f > 1e6 {
+		return 0, false
+	}
+	return int(math.Round(f)), true
+}
+
+func parsePrice(s string) (float64, bool) {
+	s = strings.NewReplacer("$", "", ",", "", " ", "").Replace(s)
+	if s == "" {
+		return 0, false
+	}
+	f, err := strconv.ParseFloat(s, 64)
+	if err != nil || f < 0 || f > 1e6 {
+		return 0, false
+	}
+	return math.Round(f*100) / 100, true
+}
+
+func samePrice(a, b string) bool {
+	x, okx := parsePrice(a)
+	y, oky := parsePrice(b)
+	return okx == oky && (!okx || math.Abs(x-y) < 0.005)
+}
+
+func randID() string {
+	b := make([]byte, 9)
+	rand.Read(b)
+	return "s" + hex.EncodeToString(b)
+}
+
+// pull asks the sheet for edits people made in the Inventory tab and applies them:
+// a changed qty adds or takes away the difference (so sales made in the meantime aren't lost),
+// a changed price or location is saved on that item, and a new row with no id becomes a new item.
+// Returns how many changes it made.
+func (sh *Sheet) pull(st *Store) (int, error) {
+	sh.mu.Lock()
+	cfg, last := sh.cfg, sh.last
+	sh.mu.Unlock()
+	if cfg.URL == "" {
+		return 0, nil
+	}
+	body, _ := json.Marshal(map[string]any{"key": cfg.Key, "action": "pull"})
+	c := http.Client{Timeout: 60 * time.Second}
+	r, err := c.Post(cfg.URL, "application/json", bytes.NewReader(body))
+	if err != nil {
+		return 0, err
+	}
+	b, _ := io.ReadAll(io.LimitReader(r.Body, 64<<20))
+	r.Body.Close()
+	var res struct {
+		OK     bool       `json:"ok"`
+		Dirty  bool       `json:"dirty"`
+		Header []string   `json:"header"`
+		Rows   [][]string `json:"rows"`
+		Error  string     `json:"error"`
+	}
+	if json.Unmarshal(b, &res) != nil {
+		return 0, errors.New("the sheet's script didn't answer (is the newest script deployed?)")
+	}
+	if !res.OK && res.Error != "" {
+		return 0, errors.New(res.Error)
+	}
+	if !res.Dirty || len(res.Header) == 0 {
+		return 0, nil
+	}
+	col := map[string]int{}
+	for i, h := range res.Header {
+		col[strings.ToLower(strings.TrimSpace(h))] = i
+	}
+	qi, ok := col["qty"]
+	if !ok {
+		return 0, errors.New("the Inventory tab has no qty column")
+	}
+	get := func(row []string, name string) (string, bool) {
+		i, ok := col[name]
+		if !ok || i >= len(row) {
+			return "", false
+		}
+		return strings.TrimSpace(row[i]), true
+	}
+	ts := float64(time.Now().UnixMilli())
+	ops := []json.RawMessage{}
+	add := func(o map[string]any) {
+		o["op_id"] = randID()
+		o["ts"] = ts
+		raw, _ := json.Marshal(o)
+		ops = append(ops, raw)
+	}
+	st.mu.Lock()
+	for _, row := range res.Rows {
+		id, _ := get(row, "id")
+		if id != "" {
+			rid := st.resolve(id)
+			it := st.items[rid]
+			prev, seen := last[id]
+			if it == nil || !seen {
+				continue // deleted in Stock Deck, or not something we wrote
+			}
+			qs, _ := get(row, "qty")
+			if q, ok := parseQty(qs); ok && q != prev.Qty {
+				add(map[string]any{"type": "delta", "id": rid, "n": q - prev.Qty, "loc": "center", "fix": true, "sheet": true})
+			}
+			if p, ok := get(row, "price"); ok && !samePrice(p, prev.Price) {
+				if v, ok := parsePrice(p); ok {
+					add(map[string]any{"type": "attr", "path": it.Path, "price": v})
+				} else if p == "" {
+					add(map[string]any{"type": "attr", "path": it.Path, "price": nil})
+				}
+			}
+			if l, ok := get(row, "location"); ok && !strings.EqualFold(l, prev.Loc) {
+				add(map[string]any{"type": "attr", "path": it.Path, "loc": l})
+			}
+			continue
+		}
+		// A row someone typed in: everything left of qty is the item's path. It's only
+		// brought in once qty is filled, so a half-typed row isn't made into an item.
+		if qs, _ := get(row, "qty"); qs == "" {
+			continue
+		}
+		path := []string{}
+		for i := 0; i < qi && i < len(row); i++ {
+			if v := strings.TrimSpace(row[i]); v != "" {
+				path = append(path, v)
+			}
+		}
+		if len(path) < 2 {
+			continue
+		}
+		if _, exists := st.byPath[key(path)]; exists {
+			continue // already in Stock Deck; change its own row instead
+		}
+		nid := randID()
+		bc, _ := get(row, "barcode")
+		add(map[string]any{"type": "upsert", "id": nid, "path": path, "barcode": bc})
+		qs, _ := get(row, "qty")
+		if q, ok := parseQty(qs); ok && q > 0 {
+			add(map[string]any{"type": "set", "id": nid, "n": q, "loc": "center"})
+		}
+		if p, ok := get(row, "price"); ok {
+			if v, ok := parsePrice(p); ok {
+				add(map[string]any{"type": "attr", "path": path, "price": v})
+			}
+		}
+		if l, ok := get(row, "location"); ok && l != "" {
+			add(map[string]any{"type": "attr", "path": path, "loc": l})
+		}
+	}
+	st.mu.Unlock()
+	if len(ops) == 0 {
+		return 0, nil
+	}
+	if _, err := st.sync(SyncReq{Device: "Google Sheet", Ops: ops}); err != nil {
+		return 0, err
+	}
+	sh.mu.Lock()
+	sh.pulled += len(ops)
+	sh.pulledAt = time.Now()
+	sh.mu.Unlock()
+	log.Printf("Google Sheet: brought in %d edits", len(ops))
+	return len(ops), nil
 }

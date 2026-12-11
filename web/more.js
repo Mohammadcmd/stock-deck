@@ -1,0 +1,162 @@
+// Stock Deck: easy Back, pull down to refresh, delete buttons, and app updates.
+
+Object.assign(ICON, {
+  trash: '<path d="M4 7h16"/><path d="M9 7V4.5h6V7"/><path d="M6.5 7l1 13h9l1-13"/><path d="M10 11v5.5M14 11v5.5"/>',
+  arrowLeft: '<path d="M19 12H5"/><path d="m11 6-6 6 6 6"/>',
+  refresh: '<path d="M19.5 12a7.5 7.5 0 1 1-2.2-5.3"/><path d="M19.5 4v4.5H15"/>',
+});
+
+// ---------- Back: a big button at the bottom, the Android back button, or a swipe from the left edge ----------
+function canGoBack() {
+  return nav.length > 0 || !!query.trim() || view !== 'browse';
+}
+function goBack() {
+  if (!$('#modal').hidden) { if (!$('#modal')._locked) closeModal(); return; }
+  if (query.trim()) { query = ''; $('#search').value = ''; render(); return; }
+  if (view !== 'browse') { view = 'browse'; render(); $('#main').scrollTop = 0; return; }
+  if (nav.length) navigate(nav.slice(0, -1));
+}
+function renderFab() {
+  let b = $('#fabBack');
+  if (!b) {
+    b = document.createElement('button'); b.id = 'fabBack'; b.className = 'fabback';
+    b.innerHTML = `${ic('arrowLeft')}<span>Back</span>`; b.setAttribute('aria-label', 'Back');
+    b.onclick = goBack; document.body.appendChild(b);
+  }
+  b.hidden = !canGoBack();
+  // Sit above the session bar and the sale panel when those are at the bottom.
+  const cb = $('#countBar'), ca = $('#cart');
+  let bottom = 20;
+  if (cb && !cb.hidden) bottom += cb.offsetHeight;
+  if (ca && !ca.hidden && window.innerWidth < 1000) bottom += ca.offsetHeight;
+  b.style.bottom = bottom + 'px';
+}
+window.addEventListener('resize', () => renderFab());
+(function swipeBack() {
+  let x0 = null, y0 = 0;
+  document.addEventListener('touchstart', e => {
+    const t = e.touches[0];
+    x0 = e.touches.length === 1 && t.clientX < 40 && $('#modal').hidden ? t.clientX : null; y0 = t.clientY;
+  }, { passive: true });
+  document.addEventListener('touchend', e => {
+    if (x0 == null) return;
+    const t = e.changedTouches[0];
+    if (t.clientX - x0 > 90 && Math.abs(t.clientY - y0) < 60 && canGoBack()) goBack();
+    x0 = null;
+  }, { passive: true });
+})();
+document.addEventListener('keydown', e => {
+  if (e.key === 'Backspace' && e.altKey) { e.preventDefault(); goBack(); }
+});
+
+// ---------- pull down at the top to refresh ----------
+async function refreshAll() {
+  const ok = await sync();
+  if (typeof getReport === 'function' && apiUrl('api/report')) await getReport(true);
+  recompute(); render();
+  return ok;
+}
+(function pullToRefresh() {
+  const main = $('#main');
+  const ind = document.createElement('div'); ind.id = 'ptr'; ind.innerHTML = `${ic('refresh')}<span></span>`;
+  document.body.appendChild(ind);
+  let y0 = null, dy = 0, busy = false;
+  const show = (h, txt) => { ind.style.transform = `translate(-50%, ${h - 56}px)`; ind.style.opacity = h > 8 ? 1 : 0; $('span', ind).textContent = txt; };
+  const reset = () => { ind.classList.remove('spin'); ind.style.transition = 'transform .2s, opacity .2s'; show(0, ''); };
+  main.addEventListener('touchstart', e => {
+    if (busy || e.touches.length !== 1 || main.scrollTop > 0 || !$('#modal').hidden) { y0 = null; return; }
+    y0 = e.touches[0].clientY; dy = 0; ind.style.transition = 'none';
+  }, { passive: true });
+  main.addEventListener('touchmove', e => {
+    if (y0 == null) return;
+    dy = e.touches[0].clientY - y0;
+    if (dy <= 0 || main.scrollTop > 0) { show(0, ''); return; }
+    if (e.cancelable) e.preventDefault();
+    const h = Math.min(dy * 0.5, 110);
+    show(h, h > 70 ? 'Let go to refresh' : 'Pull to refresh');
+  }, { passive: false });
+  main.addEventListener('touchend', async () => {
+    if (y0 == null) return; y0 = null;
+    if (Math.min(dy * 0.5, 110) <= 70) { reset(); return; }
+    busy = true; ind.style.transition = 'transform .15s'; show(76, 'Refreshing'); ind.classList.add('spin');
+    const ok = await refreshAll();
+    busy = false; reset();
+    toast(ok ? 'Up to date' : (IN_APP ? "Can't reach the center laptop. Showing what's saved on this tablet." : "Can't reach Stock Deck"));
+  });
+})();
+
+// ---------- delete buttons on the laptop list ----------
+ACT.delFor = el => {
+  const path = decP(el.dataset.p);
+  if (el.dataset.single) {
+    const id = Object.keys(items).find(k => key(items[k].path) === key(path));
+    if (!id) return;
+    if (!confirm(`Delete ${path.join(' / ')} from the inventory? This can't be undone.`)) return;
+    push({ type: 'delete', id }); commit(); toast('Deleted');
+  } else {
+    const n = itemsUnder(path).length;
+    if (!confirm(`Delete ${path.join(' / ')} and all ${plural(n, 'size')} in it? This can't be undone.`)) return;
+    push({ type: 'delete_prefix', path });
+    for (const d of [...drafts]) if (startsWith(d.split(SEP), path)) drafts.delete(d);
+    commit(); toast('Deleted');
+  }
+};
+
+// ---------- delete a checkout: its pieces go back into stock ----------
+document.addEventListener('click', e => {
+  const b = e.target.closest('[data-void]'); if (!b) return;
+  const t = ((report && report.transactions) || []).find(x => x.id === b.dataset.void); if (!t) return;
+  const pcs = t.lines.reduce((s, l) => s + l.n, 0);
+  const kit = t.loc && t.loc !== 'center' && kits[t.loc] && kits[t.loc].active ? t.loc : 'center';
+  const where = kit === 'center' ? 'the center' : 'the tablet at ' + (t.event || 'the event');
+  if (!confirm(`Delete this ${money(t.total) || '$0'} ${t.pay} sale? ${plural(pcs, 'piece')} go back to ${where}${t.pay === 'cash' ? ', and give back the cash if they returned it' : '. Refund the card payment on Givebutter yourself'}.`)) return;
+  push({ type: 'void_sale', txid: t.id, to: kit, lines: t.lines.map(l => ({ id: l.id, n: l.n })) });
+  commit(); t.voided = true; render(); toast('Sale deleted. Stock put back');
+  setTimeout(() => getReport(true).then(() => render()), 1500);
+});
+
+// ---------- updates ----------
+let pageBuild = null, laptopBuild = 0;
+function tabletBuild() { try { return NATIVE && NATIVE.build ? +NATIVE.build() : 0; } catch (e) { return 0; } }
+function tabletUpdate() { return IN_APP && tabletBuild() > 0 && laptopBuild > tabletBuild(); }
+function onSyncInfo(j) {
+  if (!j || !j.build) return;
+  laptopBuild = j.apk_build || j.build;
+  // The laptop screen comes from the laptop: when it has updated itself, load the new screen.
+  if (!IN_APP) { if (pageBuild == null) pageBuild = j.build; else if (pageBuild !== j.build && !sess && $('#modal').hidden) location.reload(); }
+  renderUpdChip();
+}
+function renderUpdChip() {
+  let c = $('#updChip');
+  if (!tabletUpdate()) { if (c) c.remove(); return; }
+  if (!c) { c = document.createElement('button'); c.id = 'updChip'; c.className = 'updchip'; c.onclick = installTabletUpdate; $('#syncPill').before(c); }
+  c.textContent = 'Update the app';
+}
+function installTabletUpdate() {
+  const url = apiUrl('apk');
+  if (!url) { toast('Connect to the center laptop first'); return; }
+  if (sess || (typeof cart !== 'undefined' && cart.length)) { toast('Finish the sale or session first'); return; }
+  if (pending.length) { sync(); toast(`Sending ${plural(pending.length, 'change')} first. Try again in a moment`); return; }
+  if (NATIVE && NATIVE.installUpdate) { NATIVE.installUpdate(url); toast('Downloading the update. Tap Install when Android asks'); }
+  else location.href = url;
+}
+function updateBox(u) {
+  const when = u.checked ? new Date(u.checked * 1000).toLocaleString() : 'not yet';
+  const newer = u.latest && u.latest > u.build;
+  return `<div class="laptopbox"><h3>Updates</h3>
+    <p>${u.build ? `Version ${esc(u.version)} (build ${u.build})` : 'Development copy'}. ${newer ? `<b>Version ${esc(u.latest_version)} is ready.</b>` : u.latest ? 'This is the newest version.' : ''}</p>
+    ${u.error ? `<p class="down small">${esc(u.error)}</p>` : ''}
+    <label class="check"><input type="checkbox" id="upAuto" ${u.auto ? 'checked' : ''}> Install updates from GitHub by themselves</label>
+    <p class="muted small">Checked ${esc(when)}. Stock Deck looks every 6 hours, waits until nobody is in the middle of a sale, then restarts in a few seconds. Tablets then show "Update the app".</p>
+    <div class="row gap"><button class="btn" id="upCheck">Check now</button>${newer && u.can_install ? '<button class="btn primary" id="upInstall">Update now</button>' : ''}</div></div>`;
+}
+function updateAction(install, btn) {
+  if (btn) { btn.disabled = true; btn.textContent = install ? 'Updating' : 'Checking'; }
+  net('api/update', { method: 'POST', timeout: 40000, body: JSON.stringify({ check: true, install }) }).then(r => r.json()).then(u => {
+    if (install && u.latest > u.build) { closeModal(); toast('Updating. Stock Deck restarts in a few seconds'); return; }
+    toast(u.error ? u.error : (u.latest > u.build ? `Version ${u.latest_version} is ready` : 'Stock Deck is up to date'));
+    closeModal(); openMenu();
+  }).catch(() => toast("Couldn't check for updates"));
+}
+
+render();

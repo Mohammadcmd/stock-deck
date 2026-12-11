@@ -6,16 +6,19 @@ SDK=/usr/lib/android-sdk
 JAR=$SDK/platforms/android-23/android.jar
 DX=$(command -v dalvik-exchange || command -v dx)
 
+BUILD=$(cat VERSION)          # bump this number for every release; laptops update to a higher one
+VNAME=$(cat VERSION_NAME)
+NOTES=${NOTES:-}
 rm -rf build dist server/web server/apk && mkdir -p build/gen build/classes dist server/apk
 # Translate the app's JavaScript so it also runs on older Android tablets (Chrome 58+ web engine).
 cp -r web build/www
 ESBUILD=${ESBUILD:-$(command -v esbuild || echo "npx --yes esbuild@0.24.0")}
-for f in core.js ui.js extras.js pos.js; do $ESBUILD "web/$f" --target=chrome58 --log-level=warning --outfile="build/www/$f" --allow-overwrite; done
+for f in core.js ui.js extras.js pos.js more.js; do $ESBUILD "web/$f" --target=chrome58 --log-level=warning --outfile="build/www/$f" --allow-overwrite; done
 cp -r build/www server/web
 rm -rf android/assets && mkdir -p android/assets && cp -r build/www android/assets/www
 
 echo "== Tablet app (APK)"
-aapt package -f -m -J build/gen -M android/AndroidManifest.xml -S android/res -A android/assets -I "$JAR" -F build/unsigned.apk
+aapt package -f -m --version-code "$BUILD" --version-name "$VNAME" -J build/gen -M android/AndroidManifest.xml -S android/res -A android/assets -I "$JAR" -F build/unsigned.apk
 javac -nowarn -Xlint:-options -source 8 -target 8 -bootclasspath "$JAR" -d build/classes $(find build/gen android/src -name '*.java')
 "$DX" --dex --min-sdk-version=21 --output=build/classes.dex build/classes
 (cd build && aapt add -k unsigned.apk classes.dex >/dev/null)
@@ -31,7 +34,15 @@ cp dist/StockDeck.apk server/apk/StockDeck.apk
 echo "== Laptop app (EXE)"
 cd server
 [ -f go.mod ] || go mod init stockdeck >/dev/null 2>&1
-GOOS=windows GOARCH=amd64 CGO_ENABLED=0 go build -trimpath -ldflags "-s -w -H=windowsgui" -o ../dist/StockDeck.exe .
-GOOS=linux GOARCH=amd64 CGO_ENABLED=0 go build -trimpath -o ../build/stockdeck-linux .
+GOOS=windows GOARCH=amd64 CGO_ENABLED=0 go build -trimpath -ldflags "-s -w -H=windowsgui -X main.appBuild=$BUILD -X main.appVersion=$VNAME" -o ../dist/StockDeck.exe .
+GOOS=linux GOARCH=amd64 CGO_ENABLED=0 go build -trimpath -ldflags "-X main.appBuild=$BUILD -X main.appVersion=$VNAME" -o ../build/stockdeck-linux .
 cd ..
+# What laptops check to see if there's something newer (published next to the EXE on GitHub).
+python3 - "$BUILD" "$VNAME" "$NOTES" <<'PY'
+import hashlib, json, sys
+b, v, notes = sys.argv[1:4]
+h = lambda f: hashlib.sha256(open(f, 'rb').read()).hexdigest()
+json.dump({"build": int(b), "version": v, "exe_sha256": h('dist/StockDeck.exe'), "apk_sha256": h('dist/StockDeck.apk'), "notes": notes},
+          open('dist/version.json', 'w'), indent=2)
+PY
 ls -la dist
