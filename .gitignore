@@ -5,3 +5,4 @@ server/apk/
 android/assets/
 *.jks
 StockDeck-data/
+server/rsrc_windows_amd64.syso

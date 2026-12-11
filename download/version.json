@@ -1,7 +1,7 @@
 {
-  "build": 6,
-  "version": "3.6",
-  "exe_sha256": "c26dbdc506aabccbb0598009b528959b78912cca6e116566cd3f0697e6c13a10",
-  "apk_sha256": "ca909b2330e28c927e26e25a57f9a8012548c9cdce2ca6c07d6f7cde00a8ffe1",
-  "notes": "Tablets open on the event picker with Make event and Inventory. Folders inside folders, and Move into another folder. New events go at the end of the Google Sheet. Card payments show a big QR code first, then the camera."
+  "build": 7,
+  "version": "3.7",
+  "exe_sha256": "70ab93e3d59e6b73ec4bd98a5f09f4c4ad2db72181c1c33adb061a2d34fea368",
+  "apk_sha256": "d2d47550f7eb4df057f14c69bc38f0571fa145843b619007926cfb0d7ea70b36",
+  "notes": "Fewer antivirus false alarms: no hidden PowerShell or reg.exe, and the program now carries its name, version and icon. Includes everything in 3.6."
 }

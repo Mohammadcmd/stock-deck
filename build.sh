@@ -34,7 +34,21 @@ cp dist/StockDeck.apk server/apk/StockDeck.apk
 echo "== Laptop app (EXE)"
 cd server
 [ -f go.mod ] || go mod init stockdeck >/dev/null 2>&1
-GOOS=windows GOARCH=amd64 CGO_ENABLED=0 go build -trimpath -ldflags "-s -w -H=windowsgui -X main.appBuild=$BUILD -X main.appVersion=$VNAME" -o ../dist/StockDeck.exe .
+# Windows program details (name, version, icon, manifest), so Windows and antivirus see what it is.
+WINDRES=$(command -v x86_64-w64-mingw32-windres || true)
+rm -f rsrc_windows_amd64.syso
+if [ -n "$WINDRES" ]; then
+  MAJ=${VNAME%%.*}; MIN=${VNAME#*.}; MIN=${MIN%%.*}
+  sed -e "s/@VERSION@/$VNAME/g" -e "s/@NUMS@/$MAJ,$MIN,0,$BUILD/g" winres/stockdeck.rc.in > ../build/stockdeck.rc
+  sed -e "s/@DOTS@/$MAJ.$MIN.0.$BUILD/g" winres/stockdeck.manifest.in > ../build/stockdeck.manifest
+  cp assets/StockDeck.ico ../build/StockDeck.ico
+  (cd ../build && "$WINDRES" -i stockdeck.rc -O coff -o ../server/rsrc_windows_amd64.syso)
+  echo "   EXE details added"
+else
+  echo "   (x86_64-w64-mingw32-windres not found: the EXE gets no version details or icon)"
+fi
+# Not stripped (-s -w): stripped Windows programs are flagged by antivirus more often.
+GOOS=windows GOARCH=amd64 CGO_ENABLED=0 go build -trimpath -ldflags "-H=windowsgui -X main.appBuild=$BUILD -X main.appVersion=$VNAME" -o ../dist/StockDeck.exe .
 GOOS=linux GOARCH=amd64 CGO_ENABLED=0 go build -trimpath -ldflags "-X main.appBuild=$BUILD -X main.appVersion=$VNAME" -o ../build/stockdeck-linux .
 cd ..
 # What laptops check to see if there's something newer (published next to the EXE on GitHub).

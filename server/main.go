@@ -19,6 +19,7 @@ import (
 	"net"
 	"net/http"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"regexp"
 	"sort"
@@ -867,7 +868,16 @@ func main() {
 	noBrowser := flag.Bool("no-browser", false, "don't open the laptop screen automatically")
 	background := flag.Bool("background", false, "run without opening a window (used when Windows starts)")
 	afterUpdate := flag.Bool("after-update", false, "started by the updater; wait for the old copy to stop")
+	makeLinks := flag.String("make-shortcuts", "", "make the Desktop and Start menu shortcuts (with this icon file), then exit")
 	flag.Parse()
+	if *makeLinks != "" {
+		// Run as its own short-lived copy (see shortcutsSafely), so a problem here can't stop Stock Deck.
+		exe, _ := os.Executable()
+		if err := makeShortcuts(exe, *makeLinks); err != nil {
+			os.Exit(1)
+		}
+		os.Exit(0)
+	}
 	if *dataDir == "" {
 		*dataDir = filepath.Join(exeDir(), "StockDeck-data")
 	}
@@ -1032,7 +1042,7 @@ func main() {
 	if isWindows {
 		setAutostart(laptop.Autostart, exe) // also fixes the path if the EXE was moved
 		if !laptop.SetupDone {
-			if err := makeShortcuts(exe, icoPath); err != nil {
+			if err := shortcutsSafely(exe, icoPath); err != nil {
 				log.Println("shortcuts:", err)
 			}
 			laptop.SetupDone = true
@@ -1059,7 +1069,7 @@ func main() {
 				saveLaptop(*dataDir, laptop)
 			}
 			if req.Shortcuts {
-				if err := makeShortcuts(exe, icoPath); err != nil {
+				if err := shortcutsSafely(exe, icoPath); err != nil {
 					writeJSON(w, 500, map[string]string{"error": err.Error()})
 					return
 				}
@@ -1149,5 +1159,30 @@ func main() {
 			select {} // the updater exits this copy once the new one is starting
 		}
 		fail(err.Error())
+	}
+}
+
+// shortcutsSafely makes the Desktop and Start menu shortcuts in a separate, short-lived copy of
+// Stock Deck. If anything goes wrong there, Stock Deck itself keeps running.
+func shortcutsSafely(exe, icon string) error {
+	if !isWindows {
+		return makeShortcuts(exe, icon)
+	}
+	cmd := exec.Command(exe, "--make-shortcuts", icon)
+	hideWindow(cmd)
+	if err := cmd.Start(); err != nil {
+		return err
+	}
+	done := make(chan error, 1)
+	go func() { done <- cmd.Wait() }()
+	select {
+	case err := <-done:
+		if err != nil {
+			return errors.New("couldn't make the Desktop and Start menu shortcuts")
+		}
+		return nil
+	case <-time.After(30 * time.Second):
+		cmd.Process.Kill()
+		return errors.New("making the shortcuts took too long")
 	}
 }

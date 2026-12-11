@@ -1,0 +1,33 @@
+// Windows program details for StockDeck.exe (build.sh fills in the version).
+1 ICON "StockDeck.ico"
+1 24 "stockdeck.manifest"
+
+1 VERSIONINFO
+FILEVERSION @NUMS@
+PRODUCTVERSION @NUMS@
+FILEFLAGSMASK 0x3fL
+FILEFLAGS 0x0L
+FILEOS 0x40004L
+FILETYPE 0x1L
+FILESUBTYPE 0x0L
+BEGIN
+  BLOCK "StringFileInfo"
+  BEGIN
+    BLOCK "040904b0"
+    BEGIN
+      VALUE "CompanyName", "Stock Deck"
+      VALUE "FileDescription", "Stock Deck inventory and checkout"
+      VALUE "FileVersion", "@VERSION@"
+      VALUE "InternalName", "StockDeck"
+      VALUE "LegalCopyright", "Stock Deck contributors"
+      VALUE "OriginalFilename", "StockDeck.exe"
+      VALUE "ProductName", "Stock Deck"
+      VALUE "ProductVersion", "@VERSION@"
+      VALUE "Comments", "Open source: https://github.com/Mohammadcmd/stock-deck"
+    END
+  END
+  BLOCK "VarFileInfo"
+  BEGIN
+    VALUE "Translation", 0x409, 1200
+  END
+END

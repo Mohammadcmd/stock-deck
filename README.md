@@ -21,6 +21,7 @@ Once the laptop is running, a tablet on the center WiFi can also get the app fro
 1. Make a folder such as `Documents\StockDeck` and put **StockDeck.exe** in it.
 2. Double-click it.
    - If Windows says *"Windows protected your PC"*, click **More info → Run anyway**. It shows this because the app is new and unsigned.
+   - If Chrome or Windows says **"Virus detected"**, see [If Windows says it's a virus](#if-windows-says-its-a-virus) below.
    - If the firewall asks, tick **Private networks** and click **Allow**. Tablets can't connect without this.
 3. Stock Deck opens in **its own window** (no browser tabs, no black command window). The first time, it also:
    - puts a **Stock Deck** icon on the **Desktop** and in the **Start menu**, and
@@ -31,6 +32,18 @@ Once the laptop is running, a tablet on the center WiFi can also get the app fro
 Under **Settings** (bottom of the left menu), you can turn off "start when the laptop turns on", re-make the icons, or **Stop Stock Deck**.
 
 Nothing gets installed. All data (including photos) goes in a `StockDeck-data` folder next to the EXE, with daily backups kept for 30 days. To move to another computer, copy the folder. If you move StockDeck.exe, open it once from its new place, then use **Settings → Re-make icons**.
+
+### If Windows says it's a virus
+
+Stock Deck isn't signed with a paid certificate, so Windows Defender sometimes flags it by mistake (a *false positive*). Version 3.7 removed the things that set it off most often. If it still happens:
+
+1. Open **Windows Security** → **Virus & threat protection** → **Protection history**.
+2. Click the Stock Deck entry → **Actions** → **Allow on device** (or **Restore**).
+3. Download StockDeck.exe again.
+
+If it keeps happening, add your Stock Deck folder under **Virus & threat protection** → **Manage settings** → **Exclusions** → **Add an exclusion** → **Folder**. You can also report the mistake to Microsoft at https://www.microsoft.com/wdsi/filesubmission (choose *Incorrectly detected as malware*). They usually clear it within a day or two.
+
+To check you have the real file, compare its fingerprint with `exe_sha256` in [download/version.json](download/version.json). In PowerShell, run `Get-FileHash .\StockDeck.exe`.
 
 **Make the address permanent:** in your WiFi router's settings, find **DHCP reservation** (also called *Address reservation* or *Static lease*) and reserve the laptop's current address.
 
@@ -114,7 +127,7 @@ The laptop checks this GitHub page every 6 hours. When a newer version is here, 
 
 Tablets get their update from the laptop. When it has a newer tablet app, the tablet shows **Update the app**. Tap it, then **Install** when Android asks. The first time, Android may ask you to allow Stock Deck to install apps.
 
-Laptops already on 3.5 update to 3.6 by themselves. Then their tablets show **Update the app**.
+Laptops already on 3.5 or 3.6 update to 3.7 by themselves. Then their tablets show **Update the app**.
 
 *One-time step:* laptops and tablets running a version older than 3.5 don't have the updater yet. Download and install this version by hand once; after that it updates itself.
 
@@ -147,7 +160,7 @@ The script is also in this repo: `templates/google-sheet-backup.gs`.
 - `web/`: the app itself (`core.js` handles data, sync and photos; `ui.js` handles the screens). The laptop and the tablets run the same app.
 - `server/`: the laptop server in Go, with no dependencies. It keeps an append-only change log (`ops.jsonl`) plus a quick-start snapshot.
 - `android/`: a minimal WebView wrapper with no Gradle (built with aapt, dx and apksigner).
-- `build.sh`: builds `dist/StockDeck.apk` and `dist/StockDeck.exe` (needs Go and the Debian/Ubuntu `android-sdk-build-tools`, `android-sdk-platform-23` and `dalvik-exchange` packages).
+- `build.sh`: builds `dist/StockDeck.apk` and `dist/StockDeck.exe` (needs Go and the Debian/Ubuntu `android-sdk-build-tools`, `android-sdk-platform-23`, `dalvik-exchange` and `binutils-mingw-w64-x86-64` packages). The last one adds the EXE's name, version and icon (from `server/winres/`), which also makes antivirus less likely to flag it.
 
 ### Releasing an update
 1. Raise the number in `VERSION`. If you want, also change `VERSION_NAME`, the version people see (like 3.6).
