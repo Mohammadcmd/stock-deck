@@ -14,8 +14,38 @@ import (
 )
 
 type Attr struct {
-	Price *float64 `json:"price,omitempty"`
-	Loc   string   `json:"loc,omitempty"`
+	Price     *float64 `json:"price,omitempty"`
+	Loc       string   `json:"loc,omitempty"`
+	Deal      *Deal    `json:"deal,omitempty"`      // "buy 2 for $15"
+	Retired   bool     `json:"retired,omitempty"`   // an old design: hidden from volunteers while none are in stock
+	NeedCount bool     `json:"needcount,omitempty"` // nobody knows how many; cleared when it's counted
+	Note      string   `json:"note,omitempty"`
+}
+
+type Deal struct {
+	N     int     `json:"n"`
+	Price float64 `json:"price"`
+}
+
+func (a *Attr) empty() bool {
+	return a.Price == nil && a.Loc == "" && a.Deal == nil && !a.Retired && !a.NeedCount && a.Note == ""
+}
+
+// counted clears "needs a count" on an item and the folders above it once someone counts or adds stock.
+func (s *Store) counted(id string) {
+	it := s.items[id]
+	if it == nil {
+		return
+	}
+	for i := len(it.Path); i > 0; i-- {
+		k := key(it.Path[:i])
+		if a := s.attrs[k]; a != nil && a.NeedCount {
+			a.NeedCount = false
+			if a.empty() {
+				delete(s.attrs, k)
+			}
+		}
+	}
 }
 
 type EventDef struct {
@@ -135,12 +165,59 @@ func (s *Store) applyExtra(o Op, t float64) (string, error) {
 			}
 			lbl += ": location " + a.Loc
 		}
-		if a.Price == nil && a.Loc == "" {
+		if v, ok := o["deal"]; ok {
+			m, _ := v.(map[string]any)
+			n, _ := m["n"].(float64)
+			pr, _ := m["price"].(float64)
+			if n >= 2 && pr > 0 {
+				a.Deal = &Deal{N: int(n), Price: math.Round(pr*100) / 100}
+				lbl += fmt.Sprintf(": deal %d for $%.2f", a.Deal.N, a.Deal.Price)
+			} else {
+				a.Deal = nil
+				lbl += ": deal removed"
+			}
+		}
+		if v, ok := o["retired"].(bool); ok {
+			a.Retired = v
+			lbl += map[bool]string{true: ": old design", false: ": back in the shop"}[v]
+		}
+		if v, ok := o["needcount"].(bool); ok {
+			a.NeedCount = v
+			if v {
+				lbl += ": needs a count"
+			}
+		}
+		if v, ok := o["note"].(string); ok {
+			a.Note = strings.TrimSpace(v)
+			if len(a.Note) > 500 {
+				a.Note = a.Note[:500]
+			}
+			lbl += ": note"
+		}
+		if a.empty() {
 			delete(s.attrs, k)
 		} else {
 			s.attrs[k] = a
 		}
 		return lbl, nil
+	case "past":
+		// An event from before Stock Deck: what was packed and sold, so the app can learn from it.
+		// Stock isn't changed; the reports read it through record().
+		eid := o.str("eid")
+		sold := 0
+		if ls, ok := o["lines"].([]any); ok {
+			for _, l := range ls {
+				if m, ok := l.(map[string]any); ok {
+					n, _ := m["sold"].(float64)
+					sold += int(n)
+				}
+			}
+		}
+		name := eid
+		if d := s.events[eid]; d != nil {
+			name = d.Name
+		}
+		return fmt.Sprintf("History added: %s (%d sold)", name, sold), nil
 	case "event_def":
 		id := o.str("eid")
 		if id == "" {
@@ -297,6 +374,28 @@ func (s *Store) record(raw []byte, t float64, dev string) {
 		r.Price, r.Has = p, true
 	}
 	switch o.str("type") {
+	case "past":
+		ls, _ := o["lines"].([]any)
+		for _, l := range ls {
+			m, ok := l.(map[string]any)
+			if !ok {
+				continue
+			}
+			id, _ := m["id"].(string)
+			x := AnRec{T: t, ID: id, EID: r.EID, Dev: dev, AtEv: true}
+			if n, _ := m["packed"].(float64); n > 0 {
+				x.Kind, x.N = 'p', int(n)
+				s.an = append(s.an, x)
+			}
+			if n, _ := m["sold"].(float64); n > 0 {
+				x.Kind, x.N = 'o', int(n)
+				if p, ok := m["price"].(float64); ok {
+					x.Price, x.Has = p, true
+				}
+				s.an = append(s.an, x)
+			}
+		}
+		return
 	case "delta":
 		n := o.num("n")
 		loc := o.str("loc")

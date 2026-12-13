@@ -669,3 +669,16 @@ div.itemphoto { cursor: default; }
   #grid.enter, #modal:not([hidden]), #toast:not([hidden]), .gsale.bump, .esum.fresh > div { animation: none; }
   .nav, .dlookrow, .navmore, .gtool, .gpay, .gback, #syncPill { transition: none; }
 }
+
+/* ---------- PACC (3.12) ---------- */
+.dseed { display: flex; flex-direction: column; align-items: flex-start; text-align: left; width: 100%; margin-top: 22px; padding: 20px 24px; border-radius: 20px;
+  background: #fff; border: 2px dashed #1f5a45; color: #1c2a24; transition: background-color .15s ease, transform .1s ease; }
+.dseed:hover { background: #f1f6f2; } .dseed:active { transform: scale(.99); }
+.dseed b { font: 700 26px var(--cond); color: #1f5a45; }
+.dseed span { margin-top: 4px; font-size: 15px; color: #5c665f; }
+.heronote { display: flex; flex-wrap: wrap; align-items: center; margin: 0 0 12px; font-size: 15px; }
+.heronote b { padding: 4px 10px; margin: 0 8px 6px 0; border-radius: 99px; background: #f3e7cf; color: #6b4a14; font-weight: 600; }
+.heronote span { margin-bottom: 6px; color: var(--muted); }
+.dealrow input { width: 90px; }
+.dealrow > span { margin: 0 8px; font-weight: 600; }
+.sec2 { margin: 20px 0 4px; font: 700 20px var(--cond); }

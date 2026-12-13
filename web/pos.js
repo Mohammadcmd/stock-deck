@@ -50,12 +50,29 @@ function addToCart(id) {
 }
 // Lines with prices; with a discount, `price` is what they pay each and `list` the normal price.
 function cartLines(disc) {
-  return cart.map((l, i) => {
+  const lines = cart.map((l, i) => {
     const it = items[l.id]; if (!it) return null;
     const list = priceOf(it.path);
     const price = list == null ? null : (disc && inScope(disc, it.path) ? r2(list * (1 - disc.pct / 100)) : list);
     return { i, id: l.id, it, n: l.n, ret: !!l.ret, list, price, name: tagTitle(it), sum: (price || 0) * l.n * (l.ret ? -1 : 1) };
   }).filter(Boolean);
+  // Deals like "2 for $15": count everything under the deal together and spread the saving over those lines.
+  const groups = {};
+  for (const l of lines) { if (l.ret || l.list == null) continue; const dl = dealOf(l.it.path); if (!dl) continue; const k = key(dl.path); (groups[k] = groups[k] || { d: dl.d, ls: [] }).ls.push(l); }
+  for (const k in groups) {
+    const { d, ls } = groups[k], n = ls.reduce((s, l) => s + l.n, 0), sets = Math.floor(n / d.n);
+    if (!sets) continue;
+    const full = ls.reduce((s, l) => s + l.list * l.n, 0), dealTotal = sets * d.price + (n - sets * d.n) * ls[0].list;
+    if (dealTotal >= full) continue;
+    const k2 = dealTotal / full; // then any discount still applies on top
+    let exact = 0, rounded = 0;
+    for (const l of ls) {
+      const pct = disc && inScope(disc, l.it.path) ? disc.pct : 0, x = l.list * l.n * k2 * (1 - pct / 100);
+      exact += x; l.sum = r2(x); rounded += l.sum; l.price = r2(l.sum / l.n); l.deal = `${d.n} for ${money(d.price)}`;
+    }
+    const last = ls[ls.length - 1]; last.sum = r2(last.sum + r2(exact) - rounded); // cents land exactly on the deal
+  }
+  return lines;
 }
 const sumOf = lines => r2(lines.reduce((s, l) => s + l.sum, 0));
 
@@ -73,7 +90,7 @@ function renderCart() {
     ${returning ? `<div class="retnote">${ic('back')}<span>Tap the item they're bringing back</span><button class="linkbtn" id="retCancel">Cancel</button></div>` : ''}
     <div class="cart-lines">${lines.map(l => `<div class="cline ${l.ret ? 'ret' : ''}" data-cl="${l.id}">
         <span class="rthumb">${artInner(l.it.path, false)}</span>
-        <span class="cname">${esc(l.name)}<small>${l.ret ? '<b>Coming back</b>' : l.price == null ? '<b class="down">No price</b>' : money(l.price) + ' each'}</small></span>
+        <span class="cname">${esc(l.name)}<small>${l.ret ? '<b>Coming back</b>' : l.price == null ? '<b class="down">No price</b>' : l.deal ? `<b>Deal: ${esc(l.deal)}</b>` : money(l.price) + ' each'}</small></span>
         <span class="cqty"><button data-cq="${l.i}" data-d="-1" aria-label="One less">−</button><b>${l.n}</b><button data-cq="${l.i}" data-d="1" aria-label="One more">+</button></span>
         <span class="csum">${l.price == null ? '' : (l.ret ? '−' : '') + money(Math.abs(l.sum))}</span>
         <button class="crm" data-crm="${l.i}" aria-label="Remove ${esc(l.name)}" title="Remove">${ic('trash')}</button></div>`).join('') || '<p class="muted cart-empty">Tap items to add them to this sale.</p>'}</div>

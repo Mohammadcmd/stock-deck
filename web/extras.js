@@ -193,7 +193,7 @@ PAGES.prices = g => {
   const seen = new Set(), rows = [];
   for (const it of Object.values(items).sort(byName)) {
     const target = photoTarget(it), k = key(target);
-    if (seen.has(k) || priceOf(it.path) != null) continue;
+    if (seen.has(k) || priceOf(it.path) != null || shelved(it)) continue;
     seen.add(k); rows.push(target);
   }
   g.innerHTML = pageHead('Missing prices', 'These have no price yet, so the tablets can\'t show what to charge. A price on a design covers all its sizes. A price on a folder covers everything inside.') +
@@ -206,12 +206,22 @@ function openPrice(path, isFolder) {
     $('#sheet').innerHTML = head(`Price for ${last(path)}`, path.slice(0, -1).join(' / ')) + `
       <p>${isFolder ? `This price covers everything in ${esc(last(path))}, unless an item has its own price.` : isDesignPath(path) ? 'This price covers every size.' : 'The price charged at events.'}${inh != null && own == null ? ` Right now it uses ${money(inh)} from the folder.` : ''}</p>
       <div class="setrow"><span class="dollar big">$</span><input id="prIn" inputmode="decimal" value="${own != null ? own : ''}" placeholder="${inh != null ? inh : '0.00'}"><button class="btn primary" id="prSave">Save price</button></div>
-      ${own != null ? `<button class="btn wide" id="prClear">${inh != null ? `Use the folder price (${money(inh)}) instead` : 'Remove the price'}</button>` : ''}`;
+      ${own != null ? `<button class="btn wide" id="prClear">${inh != null ? `Use the folder price (${money(inh)}) instead` : 'Remove the price'}</button>` : ''}
+      <h3 class="sec2">Deal</h3>
+      <p class="muted small">Like "2 for $15". Checkout applies it by itself when someone buys enough.${(attrs[key(path)] || {}).deal ? '' : ' Leave it empty for no deal.'}</p>
+      <div class="setrow dealrow"><span>Buy</span><input id="dlN" inputmode="numeric" value="${(attrs[key(path)] || {}).deal ? attrs[key(path)].deal.n : ''}" placeholder="2"><span>for</span><span class="dollar big">$</span><input id="dlP" inputmode="decimal" value="${(attrs[key(path)] || {}).deal ? attrs[key(path)].deal.price : ''}" placeholder="15"><button class="btn" id="dlSave">Save deal</button></div>
+      ${(attrs[key(path)] || {}).deal ? '<button class="btn wide" id="dlClear">Remove the deal</button>' : ''}`;
     setTimeout(() => { const i = $('#prIn'); i.focus(); i.select(); }, 40);
   }, null, false);
   $('#sheet').onclick = e => {
     if (e.target.id === 'prSave') { const v = parseFloat($('#prIn').value.replace(/[^\d.]/g, '')); if (isNaN(v)) { toast('Type a price, like 15 or 12.50'); return; } push({ type: 'attr', path, price: v }); commit(); closeModal(); toast(`Price set to ${money(v)}`); }
     if (e.target.id === 'prClear') { push({ type: 'attr', path, price: null }); commit(); closeModal(); toast('Price removed'); }
+    if (e.target.id === 'dlSave') {
+      const n = parseInt($('#dlN').value, 10), p = parseFloat($('#dlP').value.replace(/[^\d.]/g, ''));
+      if (!(n >= 2) || !(p > 0)) { toast('Type how many and the price, like 2 for 15'); return; }
+      push({ type: 'attr', path, deal: { n, price: p } }); commit(); closeModal(); toast(`Deal saved: ${n} for ${money(p)}`);
+    }
+    if (e.target.id === 'dlClear') { push({ type: 'attr', path, deal: null }); commit(); closeModal(); toast('Deal removed'); }
   };
   $('#sheet').onkeydown = e => { if (e.key === 'Enter') $('#prSave').click(); };
 }

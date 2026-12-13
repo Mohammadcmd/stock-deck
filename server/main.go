@@ -355,6 +355,9 @@ func (s *Store) apply(o Op, t float64) (string, error) {
 	case "delta", "set":
 		id := s.resolve(o.str("id"))
 		s.add(o.str("loc"), id, o.num("n"), o.str("type") == "set", t)
+		if loc := o.str("loc"); (loc == "" || loc == "center") && (o.str("type") == "set" || o.num("n") > 0) && !strings.HasPrefix(o.str("op_id"), "pacc-") {
+			s.counted(id)
+		}
 		l := s.itemLabel(id)
 		if loc := o.str("loc"); loc != "" && loc != "center" {
 			l += "  @ " + s.locName(loc)

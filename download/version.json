@@ -1,7 +1,7 @@
 {
-  "build": 11,
-  "version": "3.11",
-  "exe_sha256": "06253c32f4daf3a94fba541c122fc216d78364664409f6f241173c35599e4517",
-  "apk_sha256": "fff1c7fa3a57d26816c8572e9714252e94a202201f5013ef771b1394d6fef437",
-  "notes": "Smoother and sturdier: fixes a rare crash when several tablets sync at once, tablets download only what changed (much less WiFi use), safer saving if the power goes out, plus a big green tick when a sale is saved and smoother screen changes."
+  "build": 12,
+  "version": "3.12",
+  "exe_sha256": "6b1ccaf4f317a9f9987dbc069415efc5e281df6a9109a5fd9b24ccd87319c080",
+  "apk_sha256": "c67c8acd5ca6064a381ed9e6994a77710b41c9e2dcb9c9af295902e7bda75af3",
+  "notes": "Made for PACC: one tap on laptop Home loads your Palestine Day 2026 inventory with prices, old designs and past events. Deals like 2 for $15 apply by themselves. A Needs a count list shows what nobody has counted yet."
 }

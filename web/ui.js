@@ -161,7 +161,9 @@ function hero(path) {
   const design = isDesignPath(path);
   const big = atEvent() ? `<b>${mine}</b> with you` : `<b>${center}</b> at the center`;
   const small = atEvent() ? `${center} at the center` : (away ? `${away} out at events` : '');
-  return `<section class="hero">
+  const tags = [isRetired(path) ? (all.some(i => i.qty > 0) ? 'Old design, some turned up' : 'Old design, none in stock') : '', needsCount(path) ? 'Needs a count' : '', (dealOf(path) ? `Deal: ${dealOf(path).d.n} for ${money(dealOf(path).d.price)}` : '')].filter(Boolean);
+  const note = isLeader() && (tags.length || noteOf(path)) ? `<p class="heronote">${tags.map(t => `<b>${esc(t)}</b>`).join('')}${noteOf(path) ? `<span>${esc(noteOf(path))}</span>` : ''}</p>` : '';
+  return `${note}<section class="hero">
     ${isLeader() ? `<button class="hero-photo" data-act="photoHere" title="Photo">${artInner(path, true)}${photos[key(path)] ? '' : `<span class="addph">${ic('camera')}Add photo</span>`}</button>` : `<div class="hero-photo">${artInner(path, true)}</div>`}
     <div class="hero-info"><h1>${esc(last(path))}</h1>
       <p class="hero-stats">${big}${small ? `<span>${small}</span>` : ''}</p>
@@ -181,7 +183,7 @@ function renderDeck() {
       (mine.length ? `<div class="shelf">${mine.map(it => leafCard(it, true)).join('')}</div>` : `<p class="empty">Nothing packed yet. Tap Pack on the left and tap each piece you put in the box.</p>`);
     html += `<h2 class="sec">Everything at the center</h2>`;
   } else {
-    const low = Object.values(items).filter(i => i.qty <= settings.low).sort((a, b) => a.qty - b.qty || byName(a, b));
+    const low = Object.values(items).filter(i => i.qty <= settings.low && !shelved(i)).sort((a, b) => a.qty - b.qty || byName(a, b));
     if (low.length && !sess) html += `<h2 class="sec">Running low</h2><div class="shelf">${low.slice(0, 30).map(it => leafCard(it, true)).join('')}</div>`;
     html += `<h2 class="sec">Categories</h2>`;
     if (!kids.length) html += `<p class="empty">Nothing here yet. Tap Add to make your first category, like Shirts, Toys or Books. Or open Menu, then Import a list.</p>`;
@@ -239,9 +241,9 @@ function renderSide() {
     const top = children([]).filter(c => !c.leaf || c.sub);
     const g = view === 'grid';
     const out = Object.values(kits).filter(k => k.active || Object.keys(k.stock).length).length;
-    const low = Object.values(items).filter(i => i.qty <= settings.low).length;
+    const low = Object.values(items).filter(i => i.qty <= settings.low && !shelved(i)).length;
     const tags = Object.values(tagQ).reduce((a, b) => a + b, 0);
-    const noPrice = new Set(Object.values(items).filter(i => priceOf(i.path) == null).map(i => key(photoTarget(i)))).size;
+    const noPrice = new Set(Object.values(items).filter(i => priceOf(i.path) == null && !shelved(i)).map(i => key(photoTarget(i)))).size;
     const today = typeof eventList === 'function' ? eventList().filter(e => e.date === todayStr()).length : 0;
     const more = deskMore;
     const inInv = view === 'browse' || g;
@@ -1379,7 +1381,7 @@ async function openMenu() {
   };
 }
 function openLow() {
-  const list = Object.values(items).filter(i => i.qty <= settings.low).sort((a, b) => a.qty - b.qty || byName(a, b));
+  const list = Object.values(items).filter(i => i.qty <= settings.low && !shelved(i)).sort((a, b) => a.qty - b.qty || byName(a, b));
   openModal(() => {
     $('#sheet').innerHTML = head('Running low', `${plural(list.length, 'item')} at ${settings.low} or fewer at the center`) +
       `<div class="rlist">${list.map(it => `<div class="rrow ${it.qty <= 0 ? 'diff' : ''}" data-open="${it.id}"><span class="rthumb">${artInner(it.path, false)}</span><span class="rname">${esc(it.path.join(' / '))}</span><span class="rnums"><b>${it.qty}</b>${awayQty(it.id) ? ` <span class="muted">${awayQty(it.id)} out at events</span>` : ''}</span></div>`).join('') || '<p class="muted center">Nothing is running low.</p>'}</div>`;

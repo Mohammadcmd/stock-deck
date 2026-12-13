@@ -67,8 +67,8 @@ function renderGuided(g) {
   }
   if (!nav.length) {
     html += `<section class="gstep"><h1>${q}</h1><div class="gcats n${Math.min(kids.length, 4)}">${kids.map((c, i) => {
-      const p = [c.name], n = itemsUnder(p).filter(it => returning || stockHere(it.id) > 0).length;
-      return `<button class="gcat" style="background:${G_COLORS[i % G_COLORS.length]}" data-gnav="${encP(p)}"><b>${esc(c.name)}</b><span>${plural(n, 'kind')}</span></button>`;
+      const p = [c.name], n = new Set(itemsUnder(p).filter(it => returning || stockHere(it.id) > 0).map(it => key(photoTarget(it)))).size; // designs, not sizes
+      return `<button class="gcat" style="background:${G_COLORS[i % G_COLORS.length]}" data-gnav="${encP(p)}"><b>${esc(c.name)}</b><span>${plural(n, 'thing')} to pick from</span></button>`;
     }).join('')}</div></section>`;
   } else {
     html += `<section class="gstep"><h1>${q} <small>${esc(last(nav))}</small></h1><div class="gitems">${kids.map(c => {

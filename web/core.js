@@ -174,7 +174,11 @@ function applyOp(S, op) {
       const k = key(p), a = Object.assign({}, at[k] || {});
       if ('price' in op) { if (typeof op.price === 'number' && op.price >= 0) a.price = Math.round(op.price * 100) / 100; else delete a.price; }
       if ('loc' in op) { const l = String(op.loc || '').trim().toUpperCase().slice(0, 20); if (l) a.loc = l; else delete a.loc; }
-      if (a.price == null && !a.loc) delete at[k]; else at[k] = a;
+      if ('deal' in op) { const d = op.deal; if (d && d.n >= 2 && d.price > 0) a.deal = { n: Math.floor(d.n), price: Math.round(d.price * 100) / 100 }; else delete a.deal; }
+      if (typeof op.retired === 'boolean') { if (op.retired) a.retired = true; else delete a.retired; }
+      if (typeof op.needcount === 'boolean') { if (op.needcount) a.needcount = true; else delete a.needcount; }
+      if (typeof op.note === 'string') { if (op.note.trim()) a.note = op.note.trim(); else delete a.note; }
+      if (!Object.keys(a).length) delete at[k]; else at[k] = a;
       break;
     }
     case 'event_def': {
@@ -360,6 +364,13 @@ const photoTarget = it => (it.path.length > 1 && isSize(last(it.path))) ? it.pat
 // A price or location set on a folder or design applies to everything inside it, unless an item has its own.
 function priceOf(path) { for (let i = path.length; i > 0; i--) { const a = attrs[key(path.slice(0, i))]; if (a && a.price != null) return a.price; } return null; }
 function ownPrice(path) { const a = attrs[key(path)]; return a && a.price != null ? a.price : null; }
+// Buy-N-for-$X deal, from the item or the nearest folder above it.
+function dealOf(path) { for (let i = path.length; i > 0; i--) { const a = attrs[key(path.slice(0, i))]; if (a && a.deal) return { d: a.deal, path: path.slice(0, i) }; } return null; }
+// Old designs: kept for history. Hidden from volunteers and lists while none are in stock.
+function isRetired(path) { for (let i = path.length; i > 0; i--) { const a = attrs[key(path.slice(0, i))]; if (a && a.retired) return true; } return false; }
+const shelved = it => isRetired(it.path) && it.qty <= 0;
+const needsCount = path => !!(attrs[key(path)] && attrs[key(path)].needcount);
+function noteOf(path) { const a = attrs[key(path)]; return a && a.note || ''; }
 function locOf(path) { for (let i = path.length; i > 0; i--) { const a = attrs[key(path.slice(0, i))]; if (a && a.loc) return a.loc; } return ''; }
 const money = n => n == null ? '' : '$' + (Math.round(n * 100) / 100).toFixed(2).replace(/\.00$/, '');
 // Stock Deck's own sticker codes start with SD. Books and games can keep the barcode already on the box.

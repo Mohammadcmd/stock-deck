@@ -194,22 +194,26 @@ setTimeout(maybeAskEvent, 300);
 // ---------- laptop home: four big jobs and what needs a look ----------
 PAGES.dhome = g => {
   const h = new Date().getHours();
-  const low = Object.values(items).filter(i => i.qty <= settings.low).length;
-  const noPrice = new Set(Object.values(items).filter(i => priceOf(i.path) == null).map(i => key(photoTarget(i)))).size;
+  const low = Object.values(items).filter(i => i.qty <= settings.low && !shelved(i)).length;
+  const noPrice = new Set(Object.values(items).filter(i => priceOf(i.path) == null && !shelved(i)).map(i => key(photoTarget(i)))).size;
   const tags = Object.values(tagQ).reduce((a, b) => a + b, 0);
   const todayEv = eventList().filter(e => e.date === todayStr());
   const out = Object.values(kits).filter(k => k.active).length;
+  const toCount = Object.keys(attrs).filter(k => attrs[k].needcount).length;
+  const empty = !Object.keys(items).length;
   const card = (act, icon, title, sub, cls) => `<button class="dcardbig ${cls}" data-act="${act}"><span class="dci">${ic(icon)}</span><b>${title}</b><span>${sub}</span></button>`;
   const look = [
     todayEv.length ? [`pEvents`, 'event', `${todayEv.map(e => esc(e.name)).join(', ')} ${todayEv.length === 1 ? 'is' : 'are'} today`] : null,
     out ? ['events', 'pack', `${plural(out, 'tablet')} out at an event`] : null,
     low ? ['low', 'warn', `${plural(low, 'item')} running low`] : null,
     noPrice ? ['pPrices', 'sell', `${plural(noPrice, 'thing')} with no price yet`] : null,
+    toCount ? ['pNeedCount', 'count', `${plural(toCount, 'thing')} ${toCount === 1 ? 'needs' : 'need'} a count`] : null,
     tags ? ['pTags', 'scan', `${plural(tags, 'sticker')} waiting to print`] : null,
   ].filter(Boolean);
   g.innerHTML = `<div class="dhome">
     <h1>${h < 12 ? 'Good morning' : h < 18 ? 'Good afternoon' : 'Good evening'}</h1>
     <p class="d-sub">What do you want to do?</p>
+    ${empty ? `<button class="dseed" data-act="loadPacc"><b>Load PACC's inventory</b><span>Everything from the Palestine Day 2026 count, with prices, plus past events so packing hints work right away.</span></button>` : ''}
     <div class="dbig">
       ${card('gReceive', 'receive', 'Add stock', 'A box came in, or you made more', 'c1')}
       ${card('pEvents', 'event', 'Plan an event', 'Name it and pick the date', 'c2')}
@@ -220,8 +224,31 @@ PAGES.dhome = g => {
     ${look.length ? `<div class="dlook">${look.map(([a, i, t]) => `<button class="dlookrow" data-act="${a}">${ic(i)}<span>${t}</span>${ic('chev')}</button>`).join('')}</div>` : '<p class="dallgood">All good. Nothing needs a look right now.</p>'}
   </div>`;
 };
+// Things nobody knows the count of yet. Counting or adding stock clears them.
+PAGES.needcount = g => {
+  const rows = Object.keys(attrs).filter(k => attrs[k].needcount).map(k => k.split(SEP)).sort((a, b) => a.join('/').localeCompare(b.join('/')));
+  g.innerHTML = pageHead('Needs a count', 'Nobody wrote down how many of these there are. Count them on the shelf, then use Count shelf or tap one to set it.') +
+    (rows.length ? `<div class="dlook">${rows.map(p => `<button class="dlookrow" data-nav="${encP(p)}">${ic('count')}<span>${esc(p.join(' / '))}</span>${ic('chev')}</button>`).join('')}</div>` : '<p class="empty">Everything has been counted.</p>');
+};
+// One tap fills the laptop with PACC's own stock, prices and history. Safe to tap twice: each change
+// has a fixed id, so the laptop skips anything it already has.
+async function loadPacc() {
+  if (Object.keys(items).length && !confirm("This adds PACC's Palestine Day 2026 inventory. Items you already have stay as they are. Go ahead?")) return;
+  let data;
+  try { data = await (await fetch('pacc_seed.json', { cache: 'no-store' })).json(); } catch (e) { toast("Couldn't read the PACC list. Try again."); return; }
+  const have = new Set(Object.values(items).map(it => key(it.path)));
+  const skip = new Set();
+  for (const o of data.ops) {
+    if (o.type === 'upsert' && have.has(key(o.path))) { skip.add(o.id); continue; }
+    if (o.id && skip.has(o.id)) continue;
+    pending.push(Object.assign({}, o));
+  }
+  commit(); toast("PACC's inventory is loading. It takes a few seconds.");
+}
 Object.assign(ACT, {
   dHome: () => openPage('dhome'),
+  pNeedCount: () => openPage('needcount'),
+  loadPacc,
   deskMore: () => { deskMore = !deskMore; save('inv.deskMore', deskMore); render(); },
 });
 if (DESK && view === 'dhome') render();

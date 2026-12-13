@@ -28,7 +28,8 @@ Once the laptop is running, a tablet on the center WiFi can also get the app fro
    - sets itself to **start by itself when the laptop turns on**.
 4. **Closing the window doesn't stop it.** Stock Deck keeps running quietly so the tablets can always sync. To open it again, use the Stock Deck icon.
 5. The address the tablets need is shown at the bottom left of the window ("Tablets connect to…").
-6. It opens on **Home**: four big buttons for **Add stock**, **Plan an event**, **See sales** and **Settings**, plus a short **Needs a look** list (today's event, tablets out, items running low, prices missing, stickers to print). Everything else is on the left under **More tools**.
+6. **First time only:** tap **Load PACC's inventory** on Home. It fills in everything from the Palestine Day 2026 count (prices included), keeps PACC's older designs in an **Old designs** folder for leaders, and adds Palestine Day 2026, the 9/18 event and the Watermelon Run as past events so packing hints work right away.
+7. It opens on **Home**: four big buttons for **Add stock**, **Plan an event**, **See sales** and **Settings**, plus a short **Needs a look** list (today's event, tablets out, items running low, prices missing, stickers to print). Everything else is on the left under **More tools**.
 
 Under **Settings** (bottom of the left menu), you can turn off "start when the laptop turns on", re-make the icons, or **Stop Stock Deck**.
 
@@ -136,7 +137,7 @@ The laptop checks this GitHub page every 6 hours. When a newer version is here, 
 
 Tablets get their update from the laptop. When it has a newer tablet app, the tablet shows **Update the app**. Tap it, then **Install** when Android asks. The first time, Android may ask you to allow Stock Deck to install apps.
 
-Laptops already on 3.5 or later update to 3.11 by themselves. Then their tablets show **Update the app**.
+Laptops already on 3.5 or later update to 3.12 by themselves. Then their tablets show **Update the app**.
 
 *One-time step:* laptops and tablets running a version older than 3.5 don't have the updater yet. Download and install this version by hand once; after that it updates itself.
 
