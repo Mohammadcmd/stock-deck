@@ -129,3 +129,12 @@ body:not(.desk) #side { background: #fff; border-right: 1px solid var(--line); }
 .ptab { font: 600 15px var(--body); border-width: 1px; }
 .pstep h1 { font: 700 26px var(--body); }
 @media print { #top, #side { display: none !important; } }
+/* item details sheet: calm number and buttons (no red tags) */
+.itemnum .bigtag, .bigtag { background: none !important; box-shadow: none !important; padding: 0 !important; transform: none !important; }
+.bigtag::before, .bigtag::after { display: none !important; }
+.bigtag b { color: var(--ink) !important; font: 700 56px/1 var(--body) !important; letter-spacing: -0.03em; }
+.bigtag.out b, .bigtag.zero b { color: var(--bad) !important; } .bigtag.low b { color: var(--warnc) !important; }
+.adjbtn { height: 52px; border-radius: 10px !important; background: #fff !important; border: 1px solid #d4d4d8 !important; font: 600 18px var(--body) !important; box-shadow: var(--shadow); }
+.adjbtn.neg { color: var(--bad) !important; } .adjbtn.pos { color: var(--ok) !important; }
+.adjbtn:active { background: var(--shelf2) !important; }
+.adjlbl { font: 600 14px var(--body); color: var(--muted); }

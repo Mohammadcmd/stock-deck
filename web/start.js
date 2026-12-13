@@ -225,6 +225,32 @@ function ksRet() {
 }
 
 // ---------- drawing ----------
+let ksLastSig = null, ksLastDepth = 0;
+
+// ---------- welcome screen when nobody has touched the tablet for a while ----------
+let ksIdleAt = Date.now();
+['pointerdown', 'keydown'].forEach(t => document.addEventListener(t, () => { ksIdleAt = Date.now(); }, true));
+function ksIdleShow() {
+  let el = $('#kidle');
+  if (!el) {
+    el = document.createElement('div'); el.id = 'kidle'; el.setAttribute('role', 'button'); el.setAttribute('aria-label', 'Tap to start');
+    el.innerHTML = `<div class="kidlebox"><span class="logo-mark big">${ic('sell')}</span><b>PACC Store</b><span class="kidleclock"></span><em>Tap to start</em></div>`;
+    el.addEventListener('pointerdown', e => {
+      e.preventDefault(); e.stopPropagation(); ksIdleAt = Date.now(); el.classList.add('out');
+      setTimeout(() => { el.hidden = true; el.classList.remove('out'); }, 260);
+      if (!cart.length && !(sess && sess.kind === 'pack') && ks.step !== 'review') { ks.group = null; ks.design = null; if (!atEvent() && ks.mode !== 'inv') ks.mode = 'start'; ksSave(); render(); }
+    });
+    document.body.appendChild(el);
+  }
+  el.querySelector('.kidleclock').textContent = new Date().toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
+  el.hidden = false;
+}
+setInterval(() => {
+  const el = $('#kidle');
+  if (el && !el.hidden) { el.querySelector('.kidleclock').textContent = new Date().toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }); return; }
+  if (DESK || !kioskOn() || !$('#modal').hidden || document.activeElement && /INPUT|TEXTAREA/.test(document.activeElement.tagName)) return;
+  if (Date.now() - ksIdleAt > 3 * 60e3 && ks.mode !== 'inv') ksIdleShow(); // three minutes untouched, not while counting
+}, 15e3);
 function renderKiosk(g) {
   g.className = 'kiosk';
   document.body.classList.add('kiosk-on');
@@ -233,13 +259,18 @@ function renderKiosk(g) {
   if (m === 'event') {
     if (!atEvent()) html = ks.step === 'pick' ? ksPick() : ksSetup();
     else if (sess && sess.kind === 'pack') html = ksBring();
-    else html = ksSell(event.name, 'go:start').replace('<h1>', `<h1>`) + `<div class="kevbar"><span>${picSvg('flag', 'ic')}Selling at <b>${esc(event.name)}</b></span><button class="kbtn ghost small" data-k="bringmore">Add what you brought</button><button class="kbtn ghost small" data-k="evend">Finish event</button></div>`;
+    else html = ksSell(event.name, 'go:start').replace('<h1>', `<h1>`) + `<div class="kevbar"><span>${picSvg('flag', 'ic')}<span>Selling at&nbsp;<b>${esc(event.name)}</b></span></span><button class="kbtn ghost small" data-k="bringmore">Add what you brought</button><button class="kbtn ghost small" data-k="evend">Finish event</button></div>`;
   } else if (m === 'store') html = ksSell('Store', 'go:start');
   else if (m === 'inv') html = ksInv();
   else if (m === 'ret') html = ksRet();
   else html = ksStart();
   const focusQ = document.activeElement && document.activeElement.id === 'ksQ', pos = focusQ ? document.activeElement.selectionStart : 0;
   g.innerHTML = html;
+  // Like an iPad app: going deeper slides in from the right, going back from the left. Syncs don't move anything.
+  const depth = ks.mode === 'start' && m === 'start' ? 0 : 1 + (ks.group ? 1 : 0) + (ks.design ? 1 : 0) + (ks.step && ks.step !== 'pick' && ks.step !== 'setup' && ks.step !== 'sell' ? 1 : 0);
+  const sig = m + '|' + depth + '|' + (ks.step || '') + '|' + (ks.group || []).join('/') + '|' + (ks.design || '');
+  if (ksLastSig !== null && sig !== ksLastSig && !REDUCED_MOTION) { g.classList.remove('kfwd', 'kbwd'); void g.offsetWidth; g.classList.add(depth >= ksLastDepth ? 'kfwd' : 'kbwd'); }
+  ksLastSig = sig; ksLastDepth = depth;
   if (focusQ && $('#ksQ')) { const q = $('#ksQ'); q.focus(); try { q.setSelectionRange(pos, pos); } catch (e) { } }
   if ($('#ksEvName')) setTimeout(() => $('#ksEvName') && $('#ksEvName').focus(), 60);
 }

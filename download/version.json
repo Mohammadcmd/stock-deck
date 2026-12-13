@@ -1,7 +1,7 @@
 {
-  "build": 17,
-  "version": "3.17",
-  "exe_sha256": "0f0799e717a0be9d50d6760f1c05155c9c083702a96aefafa0629eeb935df603",
-  "apk_sha256": "1c64307e7ab6f9f8199aade9082b9f9a19743e680294ed4c78b890afa823bd5d",
-  "notes": "New start screen: four big buttons (Event, Inventory, Store, Returns). Selling uses big category buttons with the cart on the right, a check-the-cart step, then cash or card. Events open by themselves or set up in one step. Returns show the difference to pay or give back."
+  "build": 18,
+  "version": "3.18",
+  "exe_sha256": "2a3bf48c5b13321632556ebc1be3af39bd82450b90e59dba9f84b399b2851829",
+  "apk_sha256": "e33b4431f2f63725f5cf546eeb992347fbb5d95265596cbe80d513defbd5b96d",
+  "notes": "Polish: every screen in the new style, a welcome screen when a tablet sits idle, screens slide forward and back, a clear offline notice, plain-word history, and a cleaner Add stock grid."
 }

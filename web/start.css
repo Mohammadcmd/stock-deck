@@ -135,3 +135,39 @@ body.desk .kfoot { left: 252px; }
 @media (prefers-reduced-motion: reduce) { .ktile, .kcat, .kitem, .ksize, .kcl, .krline, .khit, .kflash, .kfoot { animation: none; } }
 .ksec { margin: 22px 0 10px; font: 700 18px var(--body); color: var(--muted); }
 .ksec:first-child { margin-top: 0; }
+
+/* ---------- 3.18 polish ---------- */
+/* forward / back slides */
+#grid.kiosk.kfwd > * { animation: kFwd .24s cubic-bezier(.2,.8,.2,1) both; }
+#grid.kiosk.kbwd > * { animation: kBwd .24s cubic-bezier(.2,.8,.2,1) both; }
+@keyframes kFwd { from { opacity: 0; transform: translateX(28px); } }
+@keyframes kBwd { from { opacity: 0; transform: translateX(-28px); } }
+#grid.kiosk.kfwd .kcart, #grid.kiosk.kbwd .kcart { animation: none; }
+#grid.kiosk.kfwd .ksell > .kleft, #grid.kiosk.kbwd .ksell > .kleft { animation: inherit; }
+/* the start screen's top bar: the store's name, no search */
+body.kiosk-on:not(.desk) #search { display: none; }
+/* offline strip */
+#offbar { display: none; align-items: center; padding: 10px 20px; background: var(--warn-soft); color: var(--warnc); font: 500 15px var(--body); border-bottom: 1px solid #f3e2b3; }
+body.is-offline #offbar { display: flex; animation: kIn .25s ease both; }
+body.is-offline #offbar::before { content: ''; width: 8px; height: 8px; border-radius: 4px; background: var(--warnc); margin-right: 10px; flex: none; }
+/* welcome screen */
+#kidle { position: fixed; top: 0; right: 0; bottom: 0; left: 0; z-index: 60; display: flex; align-items: center; justify-content: center; background: #fff; animation: kIdleIn .5s ease both; cursor: pointer; }
+#kidle[hidden] { display: none; }
+#kidle.out { animation: kIdleOut .26s ease forwards; }
+@keyframes kIdleIn { from { opacity: 0; } }
+@keyframes kIdleOut { to { opacity: 0; transform: scale(1.02); } }
+.kidlebox { display: flex; flex-direction: column; align-items: center; }
+.kidlebox b { margin-top: 22px; font: 700 44px var(--body); letter-spacing: -0.03em; }
+.kidleclock { margin-top: 6px; font: 500 22px var(--body); color: var(--muted); font-variant-numeric: tabular-nums; }
+.kidlebox em { margin-top: 48px; font: 600 20px var(--body); font-style: normal; color: var(--action); animation: kPulse 2.4s ease-in-out infinite; }
+@keyframes kPulse { 50% { opacity: .45; } }
+.logo-mark { display: inline-flex; align-items: center; justify-content: center; width: 40px; height: 40px; border-radius: 11px; background: var(--ink); color: #fff; }
+.logo-mark .ic { width: 22px; height: 22px; }
+.logo-mark.big { width: 96px; height: 96px; border-radius: 26px; }
+.logo-mark.big .ic { width: 50px; height: 50px; }
+.rail-logo .logo-mark { width: 36px; height: 36px; border-radius: 10px; }
+.rail-logo .logo-mark .ic { width: 20px; height: 20px; }
+.welcome { display: flex; flex-direction: column; align-items: center; margin-bottom: 8px; }
+.welcome b { margin-top: 12px; font: 700 22px var(--body); }
+.welcome .logo-mark.big { width: 64px; height: 64px; border-radius: 18px; } .welcome .logo-mark.big .ic { width: 34px; height: 34px; }
+@media (prefers-reduced-motion: reduce) { #grid.kiosk.kfwd > *, #grid.kiosk.kbwd > *, #kidle, .kidlebox em { animation: none; } }

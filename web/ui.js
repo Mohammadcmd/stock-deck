@@ -339,10 +339,10 @@ function renderSide() {
       (L ? rb('receive', 'receive', 'Receive', k === 'receive') + rb('remove', 'remove', 'Take out', k === 'remove') + rb('count', 'count', 'Count', k === 'count') + rb('type', 'type', 'Type', view === 'grid') : '') +
       rb('scan', 'scan', 'Scan') + `<span class="railgap"></span>` + tail; // the stage bar has Going to an event?
   }
-  s.innerHTML = `<div class="rail-logo"><span class="logo-tag"></span></div>${html}`;
+  s.innerHTML = `<div class="rail-logo"><span class="logo-mark">${ic('sell')}</span></div>${html}`;
 }
 function renderTop() {
-  const parts = [`<button class="crumb" data-depth="0">${DESK ? ({ dhome: 'Home', kiosk: 'Start screen', items: 'Items', sales: 'Sales', stockreport: 'Stock value', vendors: 'Vendors', pos: 'Purchase orders', events: 'Events', tx: 'Transactions', needcount: 'Needs a count', prices: 'Missing prices', discounts: 'Discounts', locs: 'Locations', tags: 'Print stickers', order: 'Order more' }[view] || 'Inventory') : 'Home'}</button>`];
+  const parts = [`<button class="crumb" data-depth="0">${!DESK && typeof kioskOn === 'function' && kioskOn() ? 'PACC Store' : DESK ? ({ dhome: 'Home', kiosk: 'Start screen', items: 'Items', sales: 'Sales', stockreport: 'Stock value', vendors: 'Vendors', pos: 'Purchase orders', events: 'Events', tx: 'Transactions', needcount: 'Needs a count', prices: 'Missing prices', discounts: 'Discounts', locs: 'Locations', tags: 'Print stickers', order: 'Order more' }[view] || 'Inventory') : 'Home'}</button>`];
   nav.forEach((s, i) => parts.push(`<span class="sep">/</span><button class="crumb" data-depth="${i + 1}">${esc(s)}</button>`));
   $('#crumbs').innerHTML = parts.join('');
   $('#backBtn').hidden = !nav.length;
@@ -366,6 +366,7 @@ function renderSync() {
   else if (online) { cls = 'ok'; txt = n ? `${n} to send` : 'Synced'; }
   else if (n) txt = `Offline, ${n} saved here`;
   p.className = 'status ' + cls; p.innerHTML = `<i></i>${txt}`;
+  document.body.classList.toggle('is-offline', !DESK && !online && !(IN_APP && !settings.server)); // the calm offline strip (start.css)
 }
 function renderSessBar() {
   const bar = $('#countBar');
@@ -389,7 +390,7 @@ function gridModel() {
   const layout = gridLayout || (leaves.length ? (sizeLike / leaves.length >= 0.6 ? 'matrix' : 'list') : (usesSizes(nav) ? 'matrix' : 'list'));
   if (layout === 'matrix') {
     const rows = new Map(), cols = new Set(extraCols);
-    for (const it of leaves) { const rp = it.path.slice(0, -1); if (rp.length < nav.length) continue; const k = key(rp); if (!rows.has(k)) rows.set(k, rp); cols.add(last(it.path)); }
+    for (const it of leaves) { if (!isSize(last(it.path)) && sizeLike) continue; /* books, toys: no size columns; open their folder for a list */ const rp = it.path.slice(0, -1); if (rp.length < nav.length) continue; const k = key(rp); if (!rows.has(k)) rows.set(k, rp); cols.add(last(it.path)); }
     for (const p of draftRows.concat(extraRows)) { const k = key(p); if (!rows.has(k) && !byPath.has(k)) rows.set(k, p); }
     let colList = [...cols].sort(cmpName); if (!colList.length) colList = ['S', 'M', 'L', 'XL'];
     return { layout, rows: [...rows.values()].sort((a, b) => a.join(' ').localeCompare(b.join(' '), undefined, { numeric: true })), cols: colList };
@@ -1339,7 +1340,7 @@ async function openSheetSetup() {
 // ---------- setup (tablet app: connect to the center laptop) ----------
 function openSetup(first) {
   openModal(() => {
-    $('#sheet').innerHTML = (first ? '<div class="welcome"><span class="logo-tag big"></span></div>' : '') + head(first ? 'Connect to the center laptop' : 'Center laptop address') + `
+    $('#sheet').innerHTML = (first ? '<div class="welcome"><span class="logo-mark big">' + ic('sell') + '</span><b>PACC Store</b></div>' : '') + head(first ? 'Connect to the center laptop' : 'Center laptop address') + `
       <p>Type the address shown at the bottom left of Stock Deck on the center laptop.</p>
       <label for="srvIn">Laptop address</label>
       <input id="srvIn" inputmode="decimal" placeholder="e.g. 192.168.1.50" value="${esc((settings.server || '').replace(/^https?:\/\//, '').replace(/:8080$/, ''))}">
@@ -1454,7 +1455,7 @@ async function openHistory() {
       if (h.type === 'delta') return `${d.n > 0 ? '+' : ''}${d.n}`;
       if (h.type === 'set') return `set to ${d.n}`;
       if (h.type === 'move') return `moved ${d.n}`;
-      return { upsert: 'added or edited', delete: 'deleted', rename_prefix: 'renamed', delete_prefix: 'deleted folder', kit_info: 'event', photo: 'photo', folder: 'sizes setting' }[h.type] || h.type;
+      return { upsert: 'added or edited', delete: 'deleted', rename_prefix: 'renamed', delete_prefix: 'deleted folder', kit_info: 'event', photo: 'photo', folder: 'sizes setting', event_def: 'event details', past: 'past event', attr: 'details', setting: 'setting', sale: 'sale', void_sale: 'sale deleted', tags: 'stickers' }[h.type] || h.type;
     };
     $('#sheet').innerHTML = head('History', 'The last 400 changes, newest first') + `<div class="rlist">${list.map(h => `
       <div class="rrow"><span class="rname">${esc(h.label)}<span class="muted small">${new Date((h.ts || h.received) * 1000).toLocaleString()}, ${esc(h.device)}</span></span><span class="rnums">${esc(fmt(h))}</span></div>`).join('')}</div>`;

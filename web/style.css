@@ -708,12 +708,12 @@ body:not(.desk) .ph { background: hsl(var(--h, 150), 30%, 90%); color: hsl(var(-
 #stage .sbtn .ic { width: 22px; height: 22px; margin-right: 8px; }
 #stage .sbtn.ghost { background: rgba(255,255,255,.16); color: #fff; }
 #stage .sbtn:active { transform: scale(.97); }
-.steps { display: flex; list-style: none; margin: 0 0 12px; padding: 0; }
-.steps li { flex: 1; display: flex; align-items: center; font-size: 15px; font-weight: 600; opacity: .62; position: relative; }
-.steps li + li::before { content: ''; flex: 0 0 22px; height: 2px; background: rgba(255,255,255,.45); margin: 0 10px 0 0; }
-.steps li i { flex: none; width: 28px; height: 28px; border-radius: 14px; border: 2px solid rgba(255,255,255,.8); display: flex; align-items: center; justify-content: center; font-style: normal; font-size: 14px; margin-right: 8px; transition: background-color .3s ease, color .3s ease; }
-.steps li.now { opacity: 1; } .steps li.now i { background: #fff; color: #1c2a24; border-color: #fff; }
-.steps li.done { opacity: .9; } .steps li.done i { background: rgba(255,255,255,.25); }
+#stage .steps { display: flex; list-style: none; margin: 0 0 12px; padding: 0; }
+#stage .steps li { flex: 1; display: flex; align-items: center; font-size: 15px; font-weight: 600; opacity: .62; position: relative; }
+#stage .steps li + li::before { content: ''; flex: 0 0 22px; height: 2px; background: rgba(255,255,255,.45); margin: 0 10px 0 0; }
+#stage .steps li i { flex: none; width: 28px; height: 28px; border-radius: 14px; border: 2px solid rgba(255,255,255,.8); display: flex; align-items: center; justify-content: center; font-style: normal; font-size: 14px; margin-right: 8px; transition: background-color .3s ease, color .3s ease; }
+#stage .steps li.now { opacity: 1; } #stage .steps li.now i { background: #fff; color: #1c2a24; border-color: #fff; }
+#stage .steps li.done { opacity: .9; } #stage .steps li.done i { background: rgba(255,255,255,.25); }
 body[data-stage="pack"] #countBar, body[data-stage="pack"] .fab { display: none !important; }
 
 /* step 1: packing */
@@ -768,7 +768,7 @@ body[data-stage="pack"] #countBar, body[data-stage="pack"] .fab { display: none 
 .gstep.rev { animation-name: gstepBack; }
 @keyframes gstepBack { from { opacity: 0; transform: translateX(-36px); } to { opacity: 1; transform: none; } }
 @media (prefers-reduced-motion: reduce) { #stage.swap, .pchip.pop em, .pfoot, .gstep.rev { animation: none; } #stage, .ptab, .pchip { transition: none; } }
-@media (max-width: 900px) { .steps li span { display: none; } .pfoot { left: 0; } }
+@media (max-width: 900px) { #stage .steps li span { display: none; } .pfoot { left: 0; } }
 
 /* ---------- Sales page (3.14) ---------- */
 .svfilters { display: flex; flex-wrap: wrap; align-items: center; margin: 4px 0 18px; }
