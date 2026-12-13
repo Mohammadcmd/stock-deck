@@ -178,6 +178,8 @@ function applyOp(S, op) {
       if (typeof op.retired === 'boolean') { if (op.retired) a.retired = true; else delete a.retired; }
       if (typeof op.needcount === 'boolean') { if (op.needcount) a.needcount = true; else delete a.needcount; }
       if (typeof op.note === 'string') { if (op.note.trim()) a.note = op.note.trim(); else delete a.note; }
+      if ('reorder' in op) { if (typeof op.reorder === 'number' && op.reorder >= 0) a.reorder = Math.floor(op.reorder); else delete a.reorder; }
+      if (typeof op.vendor === 'string') { if (op.vendor.trim()) a.vendor = op.vendor.trim().slice(0, 80); else delete a.vendor; }
       if (!Object.keys(a).length) delete at[k]; else at[k] = a;
       break;
     }
@@ -191,7 +193,7 @@ function applyOp(S, op) {
       const id = R(op.id); if (!st[id]) return;
       const v = (tg[id] || 0) + (op.n || 0); if (v > 0) tg[id] = v; else delete tg[id]; break;
     }
-    case 'setting': { if (op.key === 'pin_hash' || op.key === 'card_link' || op.key === 'discounts') { if (op.value) se[op.key] = op.value; else delete se[op.key]; } break; }
+    case 'setting': { if (['pin_hash', 'card_link', 'discounts', 'vendors', 'purchase_orders', 'sell_screen', 'receipt_note'].includes(op.key)) { if (op.value) se[op.key] = op.value; else delete se[op.key]; } break; }
     case 'sale': {
       for (const l of op.lines || []) { const id = R(l.id); if (st[id] && l.n > 0) add(op.loc, id, -l.n, false); }
       for (const l of op.returns || []) { const id = R(l.id); if (st[id] && l.n > 0) add(op.loc, id, l.n, false); }

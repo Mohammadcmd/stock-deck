@@ -33,6 +33,7 @@ function addToCart(id) {
     const guided = typeof guidedOn === 'function' && guidedOn();
     if (guided) guidedAdded(it);
     returning = false; saveCart(); vibrate(15); renderCart();
+    if (typeof registerOn === 'function' && registerOn()) { const f = rgFrom; rgFrom = null; rgAdded(id, f); toast(`${tagTitle(it)} is coming back. Now tap what they're taking instead.`); return; }
     if (guided) { render(); return; }
     toast(`${tagTitle(it)} is coming back. Now tap what they're taking instead.`);
     return;
@@ -45,12 +46,15 @@ function addToCart(id) {
   const l = cart.find(x => x.id === id && !x.ret);
   if (l) l.n++; else cart.push({ id, n: 1 });
   saveCart(); vibrate(15); renderCart();
+  if (typeof registerOn === 'function' && registerOn()) { const f = rgFrom; rgFrom = null; rgAdded(id, f); return; }
   if (typeof guidedOn === 'function' && guidedOn()) { guidedAdded(it); render(); return; }
   const ln = document.querySelector(`[data-cl="${id}"]`); if (ln) { ln.classList.remove('flash'); void ln.offsetWidth; ln.classList.add('flash'); }
 }
 // Lines with prices; with a discount, `price` is what they pay each and `list` the normal price.
 function cartLines(disc) {
   const lines = cart.map((l, i) => {
+    // a custom amount typed on the register: money only, no item, no discount or deal
+    if (l.id === 'custom') { const p = r2(+l.price || 0); return { i, id: 'custom', custom: true, it: null, n: l.n, ret: false, list: p, price: p, name: l.name || 'Custom amount', sum: r2(p * l.n) }; }
     const it = items[l.id]; if (!it) return null;
     const list = priceOf(it.path);
     const price = list == null ? null : (disc && inScope(disc, it.path) ? r2(list * (1 - disc.pct / 100)) : list);
@@ -58,7 +62,7 @@ function cartLines(disc) {
   }).filter(Boolean);
   // Deals like "2 for $15": count everything under the deal together and spread the saving over those lines.
   const groups = {};
-  for (const l of lines) { if (l.ret || l.list == null) continue; const dl = dealOf(l.it.path); if (!dl) continue; const k = key(dl.path); (groups[k] = groups[k] || { d: dl.d, ls: [] }).ls.push(l); }
+  for (const l of lines) { if (l.ret || l.list == null || l.custom) continue; const dl = dealOf(l.it.path); if (!dl) continue; const k = key(dl.path); (groups[k] = groups[k] || { d: dl.d, ls: [] }).ls.push(l); }
   for (const k in groups) {
     const { d, ls } = groups[k], n = ls.reduce((s, l) => s + l.n, 0), sets = Math.floor(n / d.n);
     if (!sets) continue;
@@ -78,7 +82,7 @@ const sumOf = lines => r2(lines.reduce((s, l) => s + l.sum, 0));
 
 function renderCart() {
   let el = $('#cart');
-  const on = sellMode() && !(typeof guidedOn === 'function' && guidedOn()); // the guided screens show the sale at the top
+  const on = sellMode() && !(typeof guidedOn === 'function' && guidedOn()) && !(typeof registerOn === 'function' && registerOn()); // the guided screens and the register show the sale themselves
   document.body.classList.toggle('selling', on);
   if (!on) { if (el) el.hidden = true; return; }
   if (!el) { el = document.createElement('aside'); el.id = 'cart'; document.body.appendChild(el); el.addEventListener('click', cartClick); }
@@ -89,7 +93,7 @@ function renderCart() {
   el.innerHTML = `<div class="cart-head"><h2>Sale</h2>${lines.length ? '<button class="linkbtn" id="cartClear">Clear</button>' : ''}</div>
     ${returning ? `<div class="retnote">${ic('back')}<span>Tap the item they're bringing back</span><button class="linkbtn" id="retCancel">Cancel</button></div>` : ''}
     <div class="cart-lines">${lines.map(l => `<div class="cline ${l.ret ? 'ret' : ''}" data-cl="${l.id}">
-        <span class="rthumb">${artInner(l.it.path, false)}</span>
+        <span class="rthumb">${l.custom ? '' : artInner(l.it.path, false)}</span>
         <span class="cname">${esc(l.name)}<small>${l.ret ? '<b>Coming back</b>' : l.price == null ? '<b class="down">No price</b>' : l.deal ? `<b>Deal: ${esc(l.deal)}</b>` : money(l.price) + ' each'}</small></span>
         <span class="cqty"><button data-cq="${l.i}" data-d="-1" aria-label="One less">−</button><b>${l.n}</b><button data-cq="${l.i}" data-d="1" aria-label="One more">+</button></span>
         <span class="csum">${l.price == null ? '' : (l.ret ? '−' : '') + money(Math.abs(l.sum))}</span>
@@ -103,14 +107,14 @@ function cartClick(e) {
   const q = e.target.closest('[data-cq]');
   if (q) {
     const l = cart[+q.dataset.cq]; if (!l) return;
-    if (+q.dataset.d > 0 && !l.ret && stockHere(l.id) + backQty(l.id) - cartQty(l.id) <= 0) { toast('No more of those in stock'); return; }
+    if (+q.dataset.d > 0 && !l.ret && l.id !== 'custom' && stockHere(l.id) + backQty(l.id) - cartQty(l.id) <= 0) { toast('No more of those in stock'); return; }
     l.n += +q.dataset.d; if (l.n <= 0) cart = cart.filter(x => x !== l);
     saveCart(); renderCart(); return;
   }
   const rm = e.target.closest('[data-crm]');
   if (rm) { cart.splice(+rm.dataset.crm, 1); saveCart(); renderCart(); return; }
   const id = (e.target.closest('button') || {}).id;
-  if (id === 'cartClear' && confirm('Clear this sale?')) { cart = []; returning = false; saveCart(); renderCart(); return; }
+  if (id === 'cartClear') { askYesNo('Clear this sale?', 'Everything in the current sale comes off. Nothing has been charged.', 'Yes, clear it', () => { cart = []; returning = false; saveCart(); renderCart(); }); return; }
   if (id === 'swapBtn') { returning = !returning; renderCart(); if (returning) toast("Tap the item they're bringing back"); return; }
   if (id === 'retCancel') { returning = false; renderCart(); return; }
   if (id === 'donOnly') { openCheckout({ donationOnly: true }); return; }
@@ -209,7 +213,7 @@ function openCheckout(opts) {
     const c = calc(), total = c.total;
     const loc = here(), txid = 't' + uid();
     const sold = c.lines.filter(l => !l.ret), back = c.lines.filter(l => l.ret);
-    const leftAfter = id => stockHere(id) - cartQty(id) + backQty(id);
+    const leftAfter = id => id === 'custom' ? undefined : stockHere(id) - cartQty(id) + backQty(id);
     let photo;
     if (extra.shot) {
       photo = 'p' + uid(); photoCache[photo] = extra.shot; idb.set(photo, extra.shot).catch(() => { });
@@ -222,6 +226,7 @@ function openCheckout(opts) {
       donation: don > 0 ? don : undefined });
     if (atEvent()) {
       for (const l of c.lines) {
+        if (l.custom) continue;
         const e = event.log[l.id] || (event.log[l.id] = { sold: 0, added: 0 });
         const n = l.ret ? -l.n : l.n;
         e.sold += n; e[pay] = (e[pay] || 0) + n; e.money = (e.money || 0) + l.sum;
@@ -233,6 +238,13 @@ function openCheckout(opts) {
     if (!donOnly) { cart = []; returning = false; saveCart(); }
     m._locked = false; closeModal(); commit();
     const d = don > 0 ? ` (${money(don)} donation)` : '';
+    if (!DESK && typeof offerReceipt === 'function') { // the done screen with a receipt QR they can scan
+      try { if (navigator.vibrate) navigator.vibrate(30); } catch (er) { }
+      offerReceipt({ id: txid, t: Date.now() / 1000, event: atEvent() ? event.name : '', pay, total, given: extra.given, change: extra.change, donation: don > 0 ? don : 0,
+        discount: disc && c.lines.some(l => l.list !== l.price && !l.deal) ? disc.name : '', discount_pct: disc ? disc.pct : 0,
+        lines: sold.map(l => ({ name: l.name, n: l.n, price: l.price, list: l.list })), returns: back.map(l => ({ name: l.name, n: l.n, price: l.price })) });
+      return;
+    }
     celebrate(total < 0 ? 'Money given back' : total === 0 ? 'Swap saved' : donOnly ? 'Thank you!' : 'Sale done',
       total < 0 ? money(-total) : total === 0 ? '' : `${money(total)} ${pay === 'cash' ? 'cash' : 'by card'}`);
     toast(total < 0 ? `Saved: gave back ${money(-total)}` : total === 0 ? 'Swap saved' :
@@ -248,7 +260,12 @@ function openCheckout(opts) {
     if (id === 'showQr') { stopCamera(); cardPhase = 'qr'; draw(); }
     if (id === 'coBack') { stopCamera(); step = 'choose'; draw(); }
     if (id === 'coCancel') { m._locked = false; closeModal(); }
-    if (id === 'coAbort' && confirm("Cancel this card payment? Only do this if they didn't pay. The items stay in the sale.")) { stopCamera(); m._locked = false; closeModal(); }
+    if (id === 'coAbort') {
+      // two taps instead of a pop-up: the first one asks, the second one cancels
+      const b = e.target.closest('button');
+      if (!b.dataset.armed) { b.dataset.armed = '1'; b.textContent = "Tap again if they didn't pay"; setTimeout(() => { if (b.isConnected) { delete b.dataset.armed; b.textContent = 'Cancel this payment'; } }, 4000); return; }
+      stopCamera(); m._locked = false; closeModal(); toast('Payment cancelled. The items are still in the sale.');
+    }
     const gq = e.target.closest('[data-given]'); if (gq) { given = gq.dataset.given; draw(); }
     const total = calc().total;
     if (id === 'cashDone') { const g = parseFloat(given); if (!(g >= total) || g > total + 1000) { toast(g > total ? "That's more than $1,000 over the total. Check the amount they gave you" : 'Type the cash they gave you'); return; } finish('cash', { given: g, change: r2(g - total) }); }
@@ -284,7 +301,7 @@ document.addEventListener('click', e => {
   if (e.target.closest('#dAdd')) { list.push({ name: '', pct: 0 }); saveDiscounts(list); render(); setTimeout(() => { const ins = $$('.discrow [data-f="name"]'); if (ins.length) ins[ins.length - 1].focus(); }, 50); return; }
   const sd = e.target.closest('[data-dseed]'); if (sd) { list.push({ name: sd.dataset.dseed, pct: 0 }); saveDiscounts(list); render(); return; }
   const del = e.target.closest('[data-ddel]');
-  if (del && confirm('Delete this discount?')) { list.splice(+del.dataset.ddel, 1); saveDiscounts(list); render(); toast('Discount deleted'); }
+  if (del) askYesNo('Delete this discount?', `${esc(list[+del.dataset.ddel] && list[+del.dataset.ddel].name || 'This discount')} won't show on the tablets any more.`, 'Delete', () => { list.splice(+del.dataset.ddel, 1); saveDiscounts(list); render(); toast('Discount deleted'); });
 });
 document.addEventListener('change', e => {
   if (view !== 'discounts') return;
@@ -306,11 +323,11 @@ PAGES.tx = g => {
   g.innerHTML = pageHead('Transactions', 'Every checkout from the tablets, newest first. Card sales have a photo of the buyer\'s payment confirmation.') + (!r ? '<p class="empty">Loading. This needs the center laptop.</p>' :
     (r.transactions || []).length ? `<table class="rtable txtable"><tr><th>When</th><th>Where</th><th>Bought</th><th>Total</th><th>Paid</th><th>Proof</th><th></th></tr>${r.transactions.map(t => `<tr class="${t.voided ? 'voided' : ''}">
       <td>${esc(when(t.t))}<div class="muted small">${esc(t.device)}</div></td><td>${esc(t.event || '')}</td>
-      <td>${(t.lines || []).map(l => `${l.n} × ${esc(l.name)} <span class="muted small">(${l.left} left)</span>`).join('<br>')}${(t.returns || []).map(l => `<div class="small">Brought back ${l.n} × ${esc(l.name)}</div>`).join('')}${t.discount ? `<div class="muted small">${esc(t.discount)} ${t.discount_pct}% off</div>` : ''}${t.donation ? `<div class="muted small">Includes ${money(t.donation)} donation</div>` : ''}${!(t.lines || []).length && !(t.returns || []).length && t.donation ? '<div>Donation</div>' : ''}</td>
+      <td>${(t.lines || []).map(l => `${l.n} × ${esc(l.name)}${l.id === 'custom' ? ' <span class="muted small">(custom amount)</span>' : ` <span class="muted small">(${l.left} left)</span>`}`).join('<br>')}${(t.returns || []).map(l => `<div class="small">Brought back ${l.n} × ${esc(l.name)}</div>`).join('')}${t.discount ? `<div class="muted small">${esc(t.discount)} ${t.discount_pct}% off</div>` : ''}${t.donation ? `<div class="muted small">Includes ${money(t.donation)} donation</div>` : ''}${!(t.lines || []).length && !(t.returns || []).length && t.donation ? '<div>Donation</div>' : ''}</td>
       <td><b>${money(Math.abs(t.total)) || '$0'}</b></td>
       <td>${paid(t)}</td>
       <td>${t.photo ? `<button class="proofthumb" data-proof="${esc(t.photo)}"><img src="${photoSrc(t.photo) || apiUrl('api/photo/' + t.photo + '.jpg')}" alt="Payment confirmation"></button>` : ''}</td>
-      <td>${t.voided ? '<span class="muted small">Deleted, stock put back</span>' : `<button class="btn small danger" data-void="${esc(t.id)}">${ic('trash')}Delete</button>`}</td></tr>`).join('')}</table>`
+      <td class="txacts">${t.voided ? '<span class="muted small">Deleted, stock put back</span>' : `<button class="btn small" data-rcprint="${esc(t.id)}">${ic('file')}Print receipt</button><button class="btn small danger" data-void="${esc(t.id)}">${ic('trash')}Delete</button>`}</td></tr>`).join('')}</table>`
       : '<p class="empty">No checkouts yet.</p>');
   getReport().then(x => { if (x && x !== r && view === 'tx') PAGES.tx($('#grid')); });
 };
@@ -324,8 +341,16 @@ Object.assign(ACT, {
   pDiscounts: () => openPage('discounts'),
   sell: () => { if (sess) { toast('Finish or cancel first'); return; } centerSell = !centerSell; save('inv.centerSell', centerSell); view = 'browse'; render(); toast(centerSell ? 'Selling: tap items to add them to the sale' : 'Selling is off'); },
   cardLink: () => {
-    const v = prompt('Card payment link (shown as a QR code at checkout):', cardLink());
-    if (v != null) { push({ type: 'setting', key: 'card_link', value: v.trim() === DEFAULT_CARD_LINK ? '' : v.trim() }); commit(); toast('Card link saved'); }
+    openModal(() => {
+      $('#sheet').innerHTML = head('Card payment link', 'Shown as a QR code at checkout') + `
+        <div class="setrow"><input id="clIn" value="${esc(cardLink())}" autocomplete="off"></div>
+        <div class="row gap"><button class="btn" data-close>Cancel</button><button class="btn primary grow" id="clSave">Save</button></div>`;
+    }, null, false);
+    $('#sheet').onclick = e => {
+      if (!e.target.closest('#clSave')) return;
+      const v = $('#clIn').value.trim();
+      push({ type: 'setting', key: 'card_link', value: v === DEFAULT_CARD_LINK ? '' : v }); commit(); closeModal(); toast('Card link saved');
+    };
   },
 });
 renderCart();

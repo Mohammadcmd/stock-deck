@@ -5,7 +5,8 @@
    Leaders (after the PIN) get the full tools instead. */
 
 let gAdded = null; // what was just added: { name, ret }
-const guidedOn = () => !DESK && !isLeader() && !sess && view === 'browse' && !query.trim();
+// Off when the laptop picked the register (register.js) as the tablets' sell screen.
+const guidedOn = () => !DESK && !isLeader() && !sess && view === 'browse' && !query.trim() && !(typeof registerOn === 'function' && registerOn());
 const G_COLORS = ['#1F5A45', '#B5562E', '#3F5F93', '#7A4E8C', '#9C6B1F', '#2F7A84'];
 
 // Is there anything under this folder to sell here (or, when they're bringing something back, at all)?

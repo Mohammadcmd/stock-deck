@@ -138,6 +138,7 @@ function render() {
   if (typeof PAGES !== 'undefined' && PAGES[view]) { g.className = 'pageview'; PAGES[view](g); }
   else if (view === 'grid') { g.className = 'matrixview'; renderMatrix(g); }
   else if (typeof packOn === 'function' && packOn()) { renderPacking(g); return; } // step 1 of an event: packing
+  else if (typeof registerOn === 'function' && registerOn()) { renderRegister(g); return; } // 3.15: Square-style register (register.js)
   else if (typeof guidedOn === 'function' && guidedOn()) { renderGuided(g); return; } // the guided screens animate themselves
   else { g.className = DESK ? 'deskview' : 'deckview'; g.innerHTML = DESK ? renderDesk() : renderDeck(); }
   if (moved && !query.trim()) enterScreen(g);
@@ -297,6 +298,9 @@ function renderSide() {
       ${nb('pTags', 'scan', 'Print stickers', view === 'tags', tags ? `<em>${tags}</em>` : '')}
       ${nb('pLocs', 'home', 'Locations', view === 'locs')}
       ${nb('pOrder', 'warn', 'Order more', view === 'order')}
+      ${nb('pStockReport', 'list', 'Stock value', view === 'stockreport')}
+      ${nb('pPOs', 'receive', 'Purchase orders', view === 'pos')}
+      ${nb('pVendors', 'home', 'Vendors', view === 'vendors')}
       ${nb('low', 'list', 'Running low', false, low ? `<em>${low}</em>` : '')}
       ${nb('pPrices', 'sell', 'Missing prices', view === 'prices', noPrice ? `<em>${noPrice}</em>` : '')}
       <div class="navsec">Selling</div>
@@ -328,7 +332,7 @@ function renderSide() {
   s.innerHTML = `<div class="rail-logo"><span class="logo-tag"></span></div>${html}`;
 }
 function renderTop() {
-  const parts = [`<button class="crumb" data-depth="0">${DESK ? ({ dhome: 'Home', sales: 'Sales', events: 'Events', tx: 'Transactions', needcount: 'Needs a count', prices: 'Missing prices', discounts: 'Discounts', locs: 'Locations', tags: 'Print stickers', order: 'Order more' }[view] || 'Inventory') : 'Home'}</button>`];
+  const parts = [`<button class="crumb" data-depth="0">${DESK ? ({ dhome: 'Home', sales: 'Sales', stockreport: 'Stock value', vendors: 'Vendors', pos: 'Purchase orders', events: 'Events', tx: 'Transactions', needcount: 'Needs a count', prices: 'Missing prices', discounts: 'Discounts', locs: 'Locations', tags: 'Print stickers', order: 'Order more' }[view] || 'Inventory') : 'Home'}</button>`];
   nav.forEach((s, i) => parts.push(`<span class="sep">/</span><button class="crumb" data-depth="${i + 1}">${esc(s)}</button>`));
   $('#crumbs').innerHTML = parts.join('');
   $('#backBtn').hidden = !nav.length;
@@ -642,6 +646,7 @@ const PRESETS = {
   'Baby': ['0-3M', '3-6M', '6-12M', '12-18M', '18-24M'],
 };
 function openAdd(opts = {}) {
+  if (typeof openAddDesign === 'function' && !opts.barcode && openAddDesign(opts) !== false) return; // 3.15: Shopify-style variant picker (variants.js); returns false to fall back
   const where = nav.slice();
   const atDesign = where.length && isDesignPath(where);
   const sized = usesSizes(where);
@@ -1373,7 +1378,7 @@ async function openMenu() {
         <button class="btn wide" id="mEvents">${ic('event')}Tablets at events</button>
         <button class="btn wide" id="mLow">${ic('warn')}Running low</button>
         <button class="btn wide" id="mHist">${ic('history')}History</button></div>`}
-      <div class="menu"><button class="btn wide" id="mSync">Sync now</button>${IN_APP ? '<button class="btn wide" id="mServer">Center laptop address</button>' : ''}${pinOn() ? '<button class="btn wide" id="mLock">Lock this tablet</button>' : ''}${DESK ? `<button class="btn wide" id="mPin">${appSettings.pin_hash ? 'Change the tablet PIN' : 'Set a tablet PIN'}</button><button class="btn wide" id="mCard">Card payment link (Givebutter)</button>` : ''}</div>
+      <div class="menu"><button class="btn wide" id="mSync">Sync now</button>${IN_APP ? '<button class="btn wide" id="mServer">Center laptop address</button>' : ''}${pinOn() ? '<button class="btn wide" id="mLock">Lock this tablet</button>' : ''}${DESK ? `<button class="btn wide" id="mPin">${appSettings.pin_hash ? 'Change the tablet PIN' : 'Set a tablet PIN'}</button><button class="btn wide" id="mCard">Card payment link (Givebutter)</button><button class="btn wide" id="mSell">Tablet sell screen and receipts</button>` : ''}</div>
       ${!DESK && typeof tabletUpdate === 'function' && tabletUpdate() ? `<div class="statusbox warn"><b>A newer tablet app is ready</b><span>The center laptop has a newer version of Stock Deck.</span><button class="btn primary" id="mUpdate">Update the tablet app</button></div>` : ''}
       ${upd ? updateBox(upd) : ''}
       ${laptop && laptop.windows ? `<div class="laptopbox"><h3>This laptop</h3>
@@ -1400,6 +1405,7 @@ async function openMenu() {
     if (id === 'mSales') { closeModal(); openPage('sales'); }
     if (id === 'mLock') { closeModal(); lockNow(); }
     if (id === 'mPin') setPin();
+    if (id === 'mSell' && ACT.sellSettings) { closeModal(); ACT.sellSettings(); }
     if (id === 'mCard') { closeModal(); ACT.cardLink(); }
     if (id === 'mEvents') openEvents();
     if (id === 'mLow') openLow();

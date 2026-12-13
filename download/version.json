@@ -1,7 +1,7 @@
 {
-  "build": 14,
-  "version": "3.14",
-  "exe_sha256": "b3f495aaade940ee2b9a015b45cdaf05e452bedea34a93ce1db8821bd8e9113e",
-  "apk_sha256": "13b982f098e2ecaa06019b64d10b1a8707fb5f6a4f3aa1ab6f3f117984adb241",
-  "notes": "New Sales page on the laptop: charts you can point at and tap, your MVPs (best sellers) with which sizes sell and what's running out, sales by event, and filters for time and place."
+  "build": 15,
+  "version": "3.15",
+  "exe_sha256": "edeb1aad8a28f445e2a8e282bbf7c240f635e7decb0f03e77b4a0028f7fc509e",
+  "apk_sha256": "7314eda47b6c52d67a76fc814aaa80c3e777d8306a62cd7b5e7162ab96860e1a",
+  "notes": "Square-style register on the tablets with a custom amount keypad, phone receipts by QR code and printable receipts, Stock value report with reorder points, vendors and purchase orders, and a Shopify-style size and color grid for adding products."
 }

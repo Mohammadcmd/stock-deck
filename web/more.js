@@ -207,6 +207,7 @@ PAGES.dhome = g => {
     out ? ['events', 'pack', `${plural(out, 'tablet')} out at an event`] : null,
     low ? ['low', 'warn', `${plural(low, 'item')} running low`] : null,
     noPrice ? ['pPrices', 'sell', `${plural(noPrice, 'thing')} with no price yet`] : null,
+    typeof belowReorder === 'function' && belowReorder().length ? ['pStockReport', 'receive', `${plural(belowReorder().length, 'design')} at or below the reorder point`] : null,
     toCount ? ['pNeedCount', 'count', `${plural(toCount, 'thing')} ${toCount === 1 ? 'needs' : 'need'} a count`] : null,
     tags ? ['pTags', 'scan', `${plural(tags, 'sticker')} waiting to print`] : null,
   ].filter(Boolean);

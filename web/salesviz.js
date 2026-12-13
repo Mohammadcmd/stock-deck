@@ -24,7 +24,7 @@ function svRows(r) {
   else if (sv.range === '90') from = now - 90 * day;
   else if (sv.range === 'year') from = new Date(new Date().getFullYear(), 0, 1).getTime() / 1000;
   return (r.log || []).map(([t, id, n, price, pay, eid]) => {
-    const it = items[id], d = it ? photoTarget(it) : ['Something deleted'];
+    const it = items[id], d = it ? photoTarget(it) : [id === 'custom' ? 'Custom amount' : 'Something deleted'];
     return { t, id, n, price, pay, eid, it, design: key(d), dpath: d, cat: it ? it.path[0] : 'Other', size: it && isSize(last(it.path)) ? last(it.path) : null, money: price != null ? n * price : 0 };
   }).filter(x => x.t >= from && x.t < to && (sv.where === 'all' || (sv.where === 'center' ? !x.eid : x.eid === sv.where)));
 }

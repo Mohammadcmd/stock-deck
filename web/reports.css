@@ -1,0 +1,98 @@
+/* ---------- Stock value, vendors, purchase orders (3.15) ---------- */
+.rpstats { grid-template-columns: 1fr 1fr 1fr 1fr; }
+.rptile { display: flex; flex-direction: column; align-items: flex-start; text-align: left; background: #fff; border-radius: 18px; padding: 18px 20px; border: 2px solid transparent; transition: border-color .15s ease, background-color .15s ease; }
+.rptile b { font: 700 40px/1 var(--cond); font-variant-numeric: tabular-nums; }
+.rptile span { color: var(--muted); font-size: 15px; margin-top: 4px; }
+.rptile:hover { background: #f7f9f6; }
+.rptile.on { border-color: #b5562e; }
+.rpcats { display: flex; flex-direction: column; }
+.rpcats .ename b { display: flex; align-items: center; }
+.rpcats .dot { display: inline-block; width: 10px; height: 10px; border-radius: 5px; margin-right: 8px; flex: none; }
+.rpfilters label.check { margin: 6px 0 4px; }
+.rptablewrap { overflow-x: auto; margin-top: 8px; }
+.rptable { width: 100%; border-collapse: collapse; font-size: 15px; }
+.rptable th { text-align: left; padding: 0 8px 8px; border-bottom: 1px solid #dfe4df; white-space: nowrap; font-weight: 600; color: #5c665f; font-size: 13.5px; }
+.rptable th button { font-weight: 600; color: #5c665f; font-size: 13.5px; padding: 6px 0; }
+.rptable th.on button { color: #1c2a24; }
+.rptable th.num, .rptable td.num { text-align: right; }
+.rptable td { padding: 8px; border-bottom: 1px solid #eef1ee; vertical-align: middle; font-variant-numeric: tabular-nums; }
+.rptable tbody tr { transition: background-color .12s ease; }
+.rptable tbody tr:hover { background: #f6f8f5; }
+.rptable tr.below td:first-child { box-shadow: inset 3px 0 0 #b5562e; }
+.rpname { display: flex; align-items: center; text-align: left; min-width: 220px; }
+.rpname .mart { width: 40px; height: 40px; margin-right: 10px; border-radius: 10px; }
+.rpname b { display: block; font-size: 15.5px; } .rpname small { color: var(--muted); font-size: 12.5px; }
+.rplow { font-style: normal; margin-left: 6px; padding: 2px 7px; border-radius: 99px; background: #f8e3d8; color: #8a3a15; font-size: 12px; font-weight: 700; }
+.rpthru { display: inline-block; width: 70px; height: 8px; border-radius: 4px; background: #eef1ee; overflow: hidden; vertical-align: middle; margin-right: 8px; }
+.rpthru i { display: block; height: 100%; background: #257de0; border-radius: 4px; }
+.rppct { font-variant-numeric: tabular-nums; }
+.rpset { min-width: 64px; height: 36px; padding: 0 12px; border-radius: 10px; background: #eef1ee; font-weight: 600; color: #1c2a24; white-space: nowrap; max-width: 180px; overflow: hidden; text-overflow: ellipsis; }
+.rpset:hover { background: #e2e7e2; }
+.rpset.empty { background: transparent; border: 1.5px dashed #b9c1bb; color: #5c665f; }
+.rpquick { display: flex; justify-content: center; margin: 4px 0 14px; }
+.rpquick .btn { margin: 0 4px; min-width: 56px; }
+/* vendors */
+.rpvendors { display: flex; flex-direction: column; }
+.rpvhead { display: flex; flex-wrap: wrap; align-items: flex-start; justify-content: space-between; }
+.rpvbtns { display: flex; } .rpvbtns .btn { margin-left: 8px; }
+.rpcontact { display: flex; flex-wrap: wrap; align-items: center; margin: 0 0 8px; color: #3b4741; }
+.rpcontact a { color: #257de0; }
+.rpcontact .sep { width: 4px; height: 4px; border-radius: 2px; background: #b9c1bb; margin: 0 10px; }
+.rpnotes { margin: 0 0 8px; color: #3b4741; white-space: pre-wrap; }
+.rpsub { margin: 12px 0 8px; font: 700 18px var(--cond); color: #5c665f; }
+.rpsupplies { display: flex; flex-wrap: wrap; }
+.rpchip { display: inline-flex; align-items: center; height: 44px; padding: 0 12px 0 4px; margin: 0 8px 8px 0; border-radius: 12px; background: #f3f5f2; font-weight: 600; font-size: 14.5px; }
+.rpchip .mart { width: 36px; height: 36px; margin-right: 8px; border-radius: 9px; }
+.rpempty { display: flex; flex-direction: column; align-items: flex-start; }
+.rpempty b { font: 700 26px var(--cond); }
+.rpfield { display: flex; flex-direction: column; margin: 0 0 12px; }
+.rpfield span { font-weight: 600; font-size: 14px; color: #3b4741; margin-bottom: 4px; }
+.rpfield input, .rpfield textarea { width: 100%; box-sizing: border-box; padding: 10px 12px; border-radius: 10px; border: 1px solid var(--line); background: #fff; font: inherit; }
+.rppick { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); grid-gap: 10px; margin: 6px 0 14px; }
+.rppick.col { grid-template-columns: 1fr; max-height: 55vh; overflow-y: auto; margin-top: 10px; }
+.rppickbtn { display: flex; flex-direction: column; align-items: flex-start; text-align: left; padding: 14px 16px; border-radius: 14px; background: #f3f5f2; border: 2px solid transparent; transition: border-color .15s ease, background-color .15s ease; }
+.rppick.col .rppickbtn { flex-direction: row; align-items: center; padding: 8px 10px; }
+.rppickbtn .mart { width: 40px; height: 40px; margin-right: 10px; border-radius: 10px; }
+.rppickbtn b { font-size: 16px; } .rppickbtn small { color: var(--muted); font-size: 13px; display: block; }
+.rppickbtn:hover { background: #ebefea; } .rppickbtn.on { border-color: #1f5a45; background: #e7f0ea; }
+#rpAddQ { width: 100%; box-sizing: border-box; height: 46px; padding: 0 12px; border-radius: 12px; border: 1px solid var(--line); font: inherit; }
+/* purchase orders */
+.rpos { display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); grid-gap: 10px; }
+.rpo { display: flex; flex-direction: column; align-items: flex-start; text-align: left; padding: 14px 16px; border-radius: 14px; background: #f3f5f2; transition: background-color .15s ease, transform .1s ease; }
+.rpo:hover { background: #ebefea; } .rpo:active { transform: scale(.99); }
+.rpo b { font: 700 22px var(--cond); margin-top: 8px; } .rpo small { color: var(--muted); font-size: 13.5px; }
+.rpstatus { display: inline-block; padding: 3px 10px; border-radius: 99px; font-size: 12.5px; font-weight: 700; }
+.rpstatus.s-draft { background: #e8ebe8; color: #3b4741; }
+.rpstatus.s-ordered { background: #dfeaf8; color: #1d4f8c; }
+.rpstatus.s-received { background: #dcefe3; color: #1f5a45; }
+.rpline { position: relative; display: flex; flex-wrap: wrap; align-items: center; padding: 12px 40px 12px 0; border-bottom: 1px solid #eef1ee; animation: detailIn .25s ease-out; }
+.rplname { flex: 0 0 280px; display: flex; align-items: center; min-width: 0; margin-right: 14px; }
+.rplname b { display: block; font-size: 16px; } .rplname small { color: var(--muted); font-size: 12.5px; }
+.rpsizes { display: flex; flex-wrap: wrap; }
+.rpsz { display: flex; flex-direction: column; align-items: center; width: 76px; margin: 4px 8px 4px 0; padding: 6px 4px; border-radius: 12px; background: #f3f5f2; border: 2px solid transparent; transition: border-color .15s ease, background-color .15s ease; }
+.rpsz.on { border-color: #257de0; background: #eaf2fc; }
+.rpsz > span { font: 700 17px var(--cond); }
+.rpsz input { width: 56px; height: 38px; margin: 4px 0 2px; text-align: center; border-radius: 9px; border: 1px solid var(--line); background: #fff; font: 700 18px var(--cond); }
+.rpsz > b { font: 700 22px var(--cond); margin: 4px 0 2px; } .rpsz > b small { font: 400 11px var(--body, inherit); color: #8a3a15; }
+.rpsz > small { color: var(--muted); font-size: 11.5px; }
+.rpx { position: absolute; right: 4px; top: 50%; margin-top: -16px; width: 32px; height: 32px; border-radius: 16px; color: #5c665f; font-size: 22px; }
+.rpx:hover { background: #eef1ee; }
+.rpactions { display: flex; align-items: center; margin: 4px 0 30px; }
+.rpactions .grow { flex: 1; }
+.rpactions .btn.big { height: 58px; padding: 0 26px; font-size: 18px; }
+.rpcheck .rrow { align-items: center; }
+.rpcheck .rname small { display: block; color: var(--muted); font-size: 12.5px; }
+.rpgot { display: flex; align-items: center; flex: none; } .rpgot input { flex: 0 0 64px; width: 64px; padding: 0; height: 38px; margin: 0 6px; text-align: center; border-radius: 9px; border: 1px solid var(--line); font: 700 18px var(--cond); }
+#rpPrint { display: none; }
+@media print {
+  body.rp-printing > *:not(#rpPrint) { display: none !important; }
+  body.rp-printing #rpPrint { display: block; padding: 24px; font: 14px/1.5 Barlow, sans-serif; color: #000; }
+  #rpPrint h1 { font: 700 28px var(--cond); margin: 0 0 12px; }
+  #rpPrint table { width: 100%; border-collapse: collapse; margin: 12px 0; }
+  #rpPrint th, #rpPrint td { border-bottom: 1px solid #999; padding: 6px 4px; text-align: left; }
+  #rpPrint .num { text-align: right; }
+  #rpPrint tfoot td { font-weight: 700; border-bottom: 0; }
+}
+@media (prefers-reduced-motion: reduce) { .rpline { animation: none; } .rptile, .rpset, .rppickbtn, .rpo, .rpsz, .rptable tbody tr { transition: none; } }
+@media (max-width: 1100px) { .rpstats { grid-template-columns: 1fr 1fr; } .rplname { flex-basis: 100%; margin-bottom: 8px; } }
+#sheet .rpgot input { flex: 0 0 64px; width: 64px; min-width: 0; height: 40px; padding: 0; }

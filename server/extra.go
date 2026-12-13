@@ -20,6 +20,8 @@ type Attr struct {
 	Retired   bool     `json:"retired,omitempty"`   // an old design: hidden from volunteers while none are in stock
 	NeedCount bool     `json:"needcount,omitempty"` // nobody knows how many; cleared when it's counted
 	Note      string   `json:"note,omitempty"`
+	Reorder   *int     `json:"reorder,omitempty"` // order more when the center has this many or fewer
+	Vendor    string   `json:"vendor,omitempty"`  // who it's ordered from (name from the vendors list)
 }
 
 type Deal struct {
@@ -28,7 +30,7 @@ type Deal struct {
 }
 
 func (a *Attr) empty() bool {
-	return a.Price == nil && a.Loc == "" && a.Deal == nil && !a.Retired && !a.NeedCount && a.Note == ""
+	return a.Price == nil && a.Loc == "" && a.Deal == nil && !a.Retired && !a.NeedCount && a.Note == "" && a.Reorder == nil && a.Vendor == ""
 }
 
 // counted clears "needs a count" on an item and the folders above it once someone counts or adds stock.
@@ -187,6 +189,23 @@ func (s *Store) applyExtra(o Op, t float64) (string, error) {
 				lbl += ": needs a count"
 			}
 		}
+		if v, ok := o["reorder"]; ok {
+			if f, isNum := v.(float64); isNum && f >= 0 {
+				n := int(f)
+				a.Reorder = &n
+				lbl += fmt.Sprintf(": reorder at %d", n)
+			} else {
+				a.Reorder = nil
+				lbl += ": reorder point removed"
+			}
+		}
+		if v, ok := o["vendor"].(string); ok {
+			a.Vendor = strings.TrimSpace(v)
+			if len(a.Vendor) > 80 {
+				a.Vendor = a.Vendor[:80]
+			}
+			lbl += ": vendor " + a.Vendor
+		}
 		if v, ok := o["note"].(string); ok {
 			a.Note = strings.TrimSpace(v)
 			if len(a.Note) > 500 {
@@ -259,7 +278,9 @@ func (s *Store) applyExtra(o Op, t float64) (string, error) {
 		return "Stickers for " + s.itemLabel(id), nil
 	case "setting":
 		k := o.str("key")
-		if k != "pin_hash" && k != "card_link" && k != "discounts" {
+		labels := map[string]string{"pin_hash": "Tablet PIN changed", "card_link": "Card payment link changed", "discounts": "Discounts changed",
+			"vendors": "Vendors changed", "purchase_orders": "Purchase orders changed", "sell_screen": "Tablet sell screen changed", "receipt_note": "Receipt message changed"}
+		if labels[k] == "" {
 			return "", fmt.Errorf("unknown setting")
 		}
 		if v := o.str("value"); v == "" {
@@ -267,13 +288,7 @@ func (s *Store) applyExtra(o Op, t float64) (string, error) {
 		} else {
 			s.settings[k] = v
 		}
-		if k == "card_link" {
-			return "Card payment link changed", nil
-		}
-		if k == "discounts" {
-			return "Discounts changed", nil
-		}
-		return "Tablet PIN changed", nil
+		return labels[k], nil
 	case "sale":
 		loc := o.str("loc")
 		lines, _ := o["lines"].([]any)
@@ -287,6 +302,14 @@ func (s *Store) applyExtra(o Op, t float64) (string, error) {
 			id := s.resolve(lo.str("id"))
 			n := lo.num("n")
 			if n <= 0 {
+				continue
+			}
+			if s.items[id] == nil { // a custom amount typed on the register: money only, no stock
+				nm := lo.str("name")
+				if nm == "" {
+					nm = "Custom amount"
+				}
+				names = append(names, fmt.Sprintf("%d × %s", n, nm))
 				continue
 			}
 			s.add(loc, id, -n, false, t)

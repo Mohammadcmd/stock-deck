@@ -841,3 +841,4 @@ body[data-stage="pack"] #countBar, body[data-stage="pack"] .fab { display: none 
 .svfilters .seg button, .svcard .seg button { border: 0; background: transparent; box-shadow: none; min-width: 0; }
 .svfilters .seg button.on, .svcard .seg button.on { background: #fff; box-shadow: 0 1px 3px rgba(28,42,36,.16); }
 .svstats .svbest > div { display: flex; flex-direction: column; }
+body.desk #fabBack { display: none !important; } /* the laptop has the top-bar back arrow and the sidebar */
