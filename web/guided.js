@@ -68,7 +68,7 @@ function renderGuided(g) {
   if (!nav.length) {
     html += `<section class="gstep"><h1>${q}</h1><div class="gcats n${Math.min(kids.length, 4)}">${kids.map((c, i) => {
       const p = [c.name], n = new Set(itemsUnder(p).filter(it => returning || stockHere(it.id) > 0).map(it => key(photoTarget(it)))).size; // designs, not sizes
-      return `<button class="gcat" style="background:${G_COLORS[i % G_COLORS.length]}" data-gnav="${encP(p)}"><b>${esc(c.name)}</b><span>${plural(n, 'thing')} to pick from</span></button>`;
+      return `<button class="gcat" style="background:${G_COLORS[i % G_COLORS.length]}" data-gnav="${encP(p)}">${typeof picSvg === 'function' ? picSvg(picFor(p), 'gcic') : ''}<b>${esc(c.name)}</b><span>${plural(n, 'thing')} to pick from</span></button>`;
     }).join('')}</div></section>`;
   } else {
     html += `<section class="gstep"><h1>${q} <small>${esc(last(nav))}</small></h1><div class="gitems">${kids.map(c => {
@@ -83,7 +83,12 @@ function renderGuided(g) {
     }).join('')}</div></section>`;
   }
   g.innerHTML = html;
+  // going back slides in from the left, going deeper from the right
+  const depth = nav.length + (gAdded ? 9 : 0), st = g.querySelector('.gstep');
+  if (st && depth < gDepth) st.classList.add('rev');
+  gDepth = depth;
 }
+let gDepth = 0;
 
 document.addEventListener('click', e => {
   if (!guidedOn()) return;

@@ -1,7 +1,7 @@
 {
-  "build": 12,
-  "version": "3.12",
-  "exe_sha256": "6b1ccaf4f317a9f9987dbc069415efc5e281df6a9109a5fd9b24ccd87319c080",
-  "apk_sha256": "c67c8acd5ca6064a381ed9e6994a77710b41c9e2dcb9c9af295902e7bda75af3",
-  "notes": "Made for PACC: one tap on laptop Home loads your Palestine Day 2026 inventory with prices, old designs and past events. Deals like 2 for $15 apply by themselves. A Needs a count list shows what nobody has counted yet."
+  "build": 13,
+  "version": "3.13",
+  "exe_sha256": "62e2e8b91df89bf97973414fbdbca16fb8c8303682003cebd7e3ce8719157738",
+  "apk_sha256": "6b78fe5e0fb08a29ec3274a37de1de1bd801ce071170d10f380f4769748b0f9a",
+  "notes": "Clearer events: a stage bar shows Get ready, Sell at the event and Back at center. Packing has its own screen with suggested amounts from past events. Drawn pictures for items without photos, and smoother transitions."
 }

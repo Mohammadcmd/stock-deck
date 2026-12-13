@@ -10,6 +10,7 @@ let quickSell = load('inv.quickSell', false);
 // ---------- line icons ----------
 const ICON = {
   home: '<path d="M3 11.5 12 4l9 7.5"/><path d="M5.5 10v10h13V10"/>',
+  arrowRight: '<path d="M5 12h14M13 6l6 6-6 6"/>',
   receive: '<path d="M12 3v11"/><path d="m7.5 9.5 4.5 4.5 4.5-4.5"/><path d="M4 16v4h16v-4"/>',
   remove: '<path d="M12 14V3"/><path d="M7.5 7.5 12 3l4.5 4.5"/><path d="M4 16v4h16v-4"/>',
   count: '<path d="M6 5v14M10 5v14M14 5v14M18 5v14"/><path d="M3.5 15.5 20.5 8.5"/>',
@@ -43,12 +44,45 @@ const KIND = {
   pack: { verb: 'Pack', bar: 'Packing', icon: 'pack', hint: 'Tap once for each piece you put in the box, or hold a tile to type a number.', done: 'Take these with me', doneMsg: n => `Packed ${plural(n, 'piece')}` },
 };
 
+// ---------- pictures: a drawn icon when there's no photo ----------
+const PICS = {
+  tshirt: '<path d="M8.5 3.5 3.5 6l1.8 4 2.7-1.2V20.5h8V8.8l2.7 1.2 1.8-4-5-2.5c-.6 1.4-1.9 2.2-3.5 2.2s-2.9-.8-3.5-2.2z"/>',
+  longsleeve: '<path d="M8.5 3.5 5 5.2 2.5 17l3 .6L8 9.5v11h8v-11l2.5 8.1 3-.6L19 5.2l-3.5-1.7c-.6 1.4-1.9 2.2-3.5 2.2s-2.9-.8-3.5-2.2z"/>',
+  sweater: '<path d="M8.5 3.5 5 5.2 2.5 17l3 .6L8 9.5v11h8v-11l2.5 8.1 3-.6L19 5.2l-3.5-1.7c-.6 1.4-1.9 2.2-3.5 2.2s-2.9-.8-3.5-2.2z"/><path d="M8 18.3h8M9.6 3.9c.7.8 1.5 1.2 2.4 1.2s1.7-.4 2.4-1.2"/>',
+  book: '<path d="M5 4.5A1.5 1.5 0 0 1 6.5 3H19v15H6.5A1.5 1.5 0 0 0 5 19.5z"/><path d="M5 19.5A1.5 1.5 0 0 0 6.5 21H19v-3M9 7.5h6"/>',
+  bag: '<path d="M5 8.5h14l-1.2 12H6.2z"/><path d="M9 8.5V6.5a3 3 0 0 1 6 0v2"/>',
+  puzzle: '<path d="M4 8h3.5a2 2 0 1 1 4 0H15v3.5a2 2 0 1 1 0 4V19h-3.5a2 2 0 1 0-4 0H4v-3.5a2 2 0 1 0 0-4z"/>',
+  flag: '<path d="M5.5 21V3.5"/><path d="M5.5 4h12l-2.5 4 2.5 4h-12"/>',
+  soap: '<rect x="4" y="11" width="16" height="9.5" rx="3"/><circle cx="9" cy="6.5" r="2"/><circle cx="14.5" cy="5" r="1.3"/><circle cx="15.8" cy="8.6" r="1"/>',
+  toy: '<circle cx="12" cy="12" r="8.5"/><path d="M3.8 10.2c3.2 1.6 6.8 1.9 10.2.8M8.5 4.3c2.2 2.5 3.4 5.7 3.4 9.2M20.1 13c-2.6-.2-5 .8-6.9 2.7"/>',
+  pin: '<circle cx="12" cy="10" r="6.5"/><path d="M12 16.5V21"/>',
+  box: '<path d="m3.5 7.5 8.5-4 8.5 4v9l-8.5 4-8.5-4z"/><path d="m3.5 7.5 8.5 4 8.5-4M12 11.5v9"/>',
+  shelf: '<path d="M3.5 21V4.5h17V21M3.5 12.5h17M7 12.5V8.5h3v4M13.5 12.5V9.5h3v3M7 21v-4.5h4V21"/>',
+  tag: '<path d="M3.5 12V4h8l9 9-8 8z"/><circle cx="7.6" cy="7.6" r="1.4"/>',
+};
+const PIC_RULES = [
+  [/old design/i, 'box'], [/long ?sleeve/i, 'longsleeve'], [/sweater|crewneck|hood|sweatshirt|jacket/i, 'sweater'],
+  [/shirt|tee\b|t-shirt|tank|jersey/i, 'tshirt'], [/book|journal|coloring|workbook|novel/i, 'book'],
+  [/tote|bag/i, 'bag'], [/puzzle/i, 'puzzle'], [/flag|banner/i, 'flag'], [/soap|candle|oil/i, 'soap'],
+  [/\bpins?\b|sticker|button|keychain/i, 'pin'], [/toy|ball|game|monopoly|doll|kite/i, 'toy'],
+  [/cloth|apparel|wear/i, 'tshirt'], [/accessor/i, 'bag'],
+];
+function picFor(path) {
+  for (let i = path.length - 1; i >= 0; i--) {
+    const s = path[i]; if (!s || isSize(s)) continue;
+    for (const [re, k] of PIC_RULES) if (re.test(s)) return k;
+  }
+  return 'tag';
+}
+const picSvg = (name, cls = 'pic') => `<svg class="${cls}" viewBox="0 0 24 24" aria-hidden="true">${PICS[name] || PICS.tag}</svg>`;
+
 // ---------- cards: photo on a shelf, count on a hang tag ----------
 function hue(s) { let h = 0; for (const c of s) h = (h * 31 + c.charCodeAt(0)) % 360; return h; }
 function artInner(path, folder) {
   const src = photoSrc(artFor(path, folder));
   if (src) return `<img src="${src}" alt="" loading="lazy" draggable="false">`;
-  return `<span class="ph" style="--h:${hue(path.slice(0, 2).join('/'))}">${esc((last(path) || '?').slice(0, 1).toUpperCase())}</span>`;
+  // no photo: a drawn picture of what it is (shirt, book, bag...), tinted by its category
+  return `<span class="ph" style="--h:${hue(path.slice(0, 2).join('/'))}">${typeof picSvg === 'function' ? picSvg(picFor(path)) : esc((last(path) || '?').slice(0, 1).toUpperCase())}</span>`;
 }
 function card({ cls = '', attrs: at = '', path, folder, title, sub, tag, tagCls = '', big }) {
   const spot = locOf(path);
@@ -96,12 +130,14 @@ function addWhat() {
 function render() {
   pruneDrafts();
   renderSide(); renderTop(); renderSync(); renderSessBar();
+  if (typeof renderStage === 'function') renderStage();
   if (typeof renderCart === 'function') renderCart();
   const g = $('#grid');
   if (query.trim()) { g.className = 'searchview'; g.innerHTML = renderSearch(); return; }
   const moved = screenKey() !== lastScreen; lastScreen = screenKey();
   if (typeof PAGES !== 'undefined' && PAGES[view]) { g.className = 'pageview'; PAGES[view](g); }
   else if (view === 'grid') { g.className = 'matrixview'; renderMatrix(g); }
+  else if (typeof packOn === 'function' && packOn()) { renderPacking(g); return; } // step 1 of an event: packing
   else if (typeof guidedOn === 'function' && guidedOn()) { renderGuided(g); return; } // the guided screens animate themselves
   else { g.className = DESK ? 'deskview' : 'deckview'; g.innerHTML = DESK ? renderDesk() : renderDeck(); }
   if (moved && !query.trim()) enterScreen(g);
@@ -282,11 +318,11 @@ function renderSide() {
   let html = rb('home', 'home', 'Home', !nav.length && !k && view === 'browse');
   if (atEvent()) {
     html += (L ? rb('pack', 'pack', 'Pack', k === 'pack') : '') + rb('scan', 'scan', 'Scan') +
-      `<span class="railgap"></span>` + rb('eventEnd', 'back', 'Back at center', false, 'ev') + tail;
+      `<span class="railgap"></span>` + tail; // the stage bar has Pack more and We're back
   } else {
     html += (L ? rb('sell', 'sell', 'Sell', typeof centerSell !== 'undefined' && centerSell && !k) : '') +
       (L ? rb('receive', 'receive', 'Receive', k === 'receive') + rb('remove', 'remove', 'Take out', k === 'remove') + rb('count', 'count', 'Count', k === 'count') + rb('type', 'type', 'Type', view === 'grid') : '') +
-      rb('scan', 'scan', 'Scan') + `<span class="railgap"></span>` + rb('event', 'event', 'Event') + tail;
+      rb('scan', 'scan', 'Scan') + `<span class="railgap"></span>` + tail; // the stage bar has Going to an event?
   }
   s.innerHTML = `<div class="rail-logo"><span class="logo-tag"></span></div>${html}`;
 }
@@ -297,10 +333,10 @@ function renderTop() {
   $('#backBtn').hidden = !nav.length;
   if (window.renderFab) renderFab();
   const c = $('#crumbs'); c.scrollLeft = c.scrollWidth;
-  $('#evChip').innerHTML = atEvent() ? `<button class="evchip" data-act="eventEnd">At ${esc(event.name)}</button>` : '';
+  $('#evChip').innerHTML = atEvent() && DESK ? `<button class="evchip" data-act="eventEnd">At ${esc(event.name)}</button>` : ''; // tablets show the stage bar instead
   document.body.classList.toggle('at-event', atEvent());
   const b = $('#banner');
-  if (atEvent() && !sess && !(typeof guidedOn === 'function' && guidedOn())) {
+  if (DESK && atEvent() && !sess && !(typeof guidedOn === 'function' && guidedOn())) {
     const n = Object.values(kits[MY_KIT]?.stock || {}).reduce((a, x) => a + Math.max(0, x), 0);
     b.hidden = false; b.className = quickSell ? 'evbanner quick' : 'evbanner';
     b.className = 'evbanner';
@@ -902,11 +938,13 @@ function openLocation(startup) {
     const typed = $('#evName') ? $('#evName').value : '';
     const today = todayStr();
     const soon = pickerEvents(today);
-    $('#sheet').innerHTML = head('What event is this for?') + `
-      <p class="muted">Pick the event, then tap each piece you put in the box. You don't need WiFi at the event.</p>
-      <div class="evpick">${soon.map(e => `<button class="evopt ${e.date === today ? 'today' : ''}" data-eid="${e.id}"><b>${esc(e.name)}</b><span>${e.date === today ? 'Today' : esc(fmtDate(e.date))}</span></button>`).join('') || '<p class="muted">No events planned yet. Tap Make event to start one for today.</p>'}</div>
+    $('#sheet').innerHTML = head('Where are you selling today?') + `
+      <button class="wherebtn" id="toInv"><span class="sic">${picSvg('shelf')}</span><span><b>Here at the center</b><small>Sell from the shelves</small></span></button>
+      <h3 class="whereh">At an event</h3>
+      <p class="muted">Pick it below. First you'll pack the box, then you'll sell. No WiFi needed there.</p>
+      <div class="evpick">${soon.map(e => `<button class="evopt ${e.date === today ? 'today' : ''}" data-eid="${e.id}"><b>${esc(e.name)}</b><span>${e.date === today ? 'Today' : esc(fmtDate(e.date))}</span></button>`).join('') || '<p class="muted">No events planned yet. Use the button below to make one.</p>'}</div>
       ${making ? `<div class="setrow mkev"><input id="evName" placeholder="Event name, e.g. Clifton fair" autocomplete="off"><button class="btn primary" id="startEvent">Start</button></div>` : ''}
-      <div class="evsmall"><button class="btn small" id="mkEvent">${ic('plus')}Make event</button><button class="btn small" id="toInv">${ic('grid')}Inventory</button></div>`;
+      <div class="evsmall"><button class="btn small" id="mkEvent">${ic('plus')}It's not listed: make a new event</button></div>`;
     if (startup) $$('#sheet .sh-head [data-close]').forEach(x => x.remove());
     if (making && typed) $('#evName').value = typed;
     if (making) setTimeout(() => $('#evName') && $('#evName').focus(), 50);
@@ -916,7 +954,7 @@ function openLocation(startup) {
   sheetRefresh = () => {
     const box = $('#sheet .evpick'); if (!box) return;
     const today = todayStr(), soon = pickerEvents(today);
-    box.innerHTML = soon.map(e => `<button class="evopt ${e.date === today ? 'today' : ''}" data-eid="${e.id}"><b>${esc(e.name)}</b><span>${e.date === today ? 'Today' : esc(fmtDate(e.date))}</span></button>`).join('') || '<p class="muted">No events planned yet. Tap Make event to start one for today.</p>';
+    box.innerHTML = soon.map(e => `<button class="evopt ${e.date === today ? 'today' : ''}" data-eid="${e.id}"><b>${esc(e.name)}</b><span>${e.date === today ? 'Today' : esc(fmtDate(e.date))}</span></button>`).join('') || '<p class="muted">No events planned yet. Use the button below to make one.</p>';
   };
   $('#modal')._locked = !!startup;
   const start = (eid, name) => {
