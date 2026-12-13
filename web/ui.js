@@ -285,34 +285,40 @@ function renderSide() {
     const today = typeof eventList === 'function' ? eventList().filter(e => e.date === todayStr()).length : 0;
     const more = deskMore;
     const inInv = view === 'browse' || g;
-    s.innerHTML = `<div class="logo"><span class="logo-tag"></span>Stock Deck</div>
-      ${nb('dHome', 'home', 'Home', view === 'dhome')}
-      ${nb('inventory', 'grid', 'Inventory', view === 'browse')}
-      ${nb('gReceive', 'receive', 'Add stock', g && gridMode === 'receive' && !gridLoc)}
-      ${nb('pEvents', 'event', 'Events', view === 'events', today ? '<em>today</em>' : '')}
-      ${nb('pSales', 'history', 'Sales', view === 'sales')}
-      <button class="navmore ${more ? 'open' : ''}" data-act="deskMore" aria-expanded="${more}">${ic('more')}<span>${more ? 'Fewer tools' : 'More tools'}</span></button>
-      ${more ? `<div class="navsec">Stock</div>
-      ${nb('gRemove', 'remove', 'Take out', g && gridMode === 'remove' && !gridLoc)}
-      ${nb('gCount', 'count', 'Count shelf', g && gridMode === 'count')}
-      ${nb('pTags', 'scan', 'Print stickers', view === 'tags', tags ? `<em>${tags}</em>` : '')}
-      ${nb('pLocs', 'home', 'Locations', view === 'locs')}
-      ${nb('pOrder', 'warn', 'Order more', view === 'order')}
-      ${nb('pStockReport', 'list', 'Stock value', view === 'stockreport')}
-      ${nb('pPOs', 'receive', 'Purchase orders', view === 'pos')}
-      ${nb('pVendors', 'home', 'Vendors', view === 'vendors')}
-      ${nb('low', 'list', 'Running low', false, low ? `<em>${low}</em>` : '')}
-      ${nb('pPrices', 'sell', 'Missing prices', view === 'prices', noPrice ? `<em>${noPrice}</em>` : '')}
-      <div class="navsec">Selling</div>
-      ${nb('pTx', 'sell', 'Transactions', view === 'tx')}
-      ${nb('pDiscounts', 'sell', 'Discounts', view === 'discounts')}
-      ${nb('events', 'pack', 'Tablets at events', false, out ? `<em>${out}</em>` : '')}
-      <div class="navsec">Lists and backups</div>
-      ${nb('import', 'file', 'Import a list')}${nb('export', 'download', 'Export to CSV')}${nb('template', 'list', 'Blank template')}
-      ${nb('sheetSetup', 'sheet', 'Google Sheet backup')}
-      ${nb('history', 'history', 'History')}` : ''}
+    // Shopify-style: six sections; the open section shows its pages underneath.
+    const sec = ['dhome'].includes(view) ? 'home'
+      : ['browse', 'items', 'prices', 'needcount', 'locs', 'tags'].includes(view) || g ? 'items'
+      : ['sales', 'tx', 'discounts'].includes(view) ? 'sales'
+      : ['events'].includes(view) ? 'events'
+      : ['pos', 'vendors', 'stockreport', 'order'].includes(view) ? 'buy' : '';
+    const itemsAct = typeof ACT !== 'undefined' && ACT.pItems ? 'pItems' : 'inventory';
+    const sub = (act, label, on, extra = '') => `<button class="nav subnav ${on ? 'on' : ''}" data-act="${act}"><span>${label}</span>${extra}</button>`;
+    const badge = n => n ? `<em>${n}</em>` : '';
+    s.innerHTML = `<div class="logo"><span class="logo-mark">${ic('sell')}</span><div><b>PACC Store</b><small>Stock Deck</small></div></div>
+      <nav class="navlist">
+      ${nb('dHome', 'home', 'Home', sec === 'home')}
+      ${nb(itemsAct, 'grid', 'Items', sec === 'items' && !g && (view === 'items' || view === 'browse'))}
+      ${sec === 'items' ? `<div class="subs">
+        ${sub('gReceive', 'Add stock', g && gridMode === 'receive' && !gridLoc)}
+        ${sub('gCount', 'Count shelf', g && gridMode === 'count')}
+        ${sub('gRemove', 'Take out', g && gridMode === 'remove' && !gridLoc)}
+        ${sub('pTags', 'Print stickers', view === 'tags', badge(tags))}
+        ${sub('pLocs', 'Locations', view === 'locs')}
+        ${sub('pPrices', 'Missing prices', view === 'prices', badge(noPrice))}
+        ${top.length && (view === 'browse') ? `<div class="navsec">Categories</div>${top.map(c => `<button class="nav subnav cat ${nav[0] === c.name ? 'on' : ''}" data-nav="${encP([c.name])}"><span>${esc(c.name)}</span></button>`).join('')}` : ''}
+      </div>` : ''}
+      ${nb('pSales', 'history', 'Sales', sec === 'sales' && view === 'sales')}
+      ${sec === 'sales' ? `<div class="subs">${sub('pTx', 'Transactions', view === 'tx')}${sub('pDiscounts', 'Discounts', view === 'discounts')}</div>` : ''}
+      ${nb('pEvents', 'event', 'Events', sec === 'events', today ? '<em>today</em>' : '')}
+      ${sec === 'events' ? `<div class="subs">${sub('events', 'Tablets at events', false, badge(out))}</div>` : ''}
+      ${nb('pPOs', 'receive', 'Purchasing', sec === 'buy' && view === 'pos')}
+      ${sec === 'buy' ? `<div class="subs">${sub('pVendors', 'Vendors', view === 'vendors')}${sub('pStockReport', 'Stock value', view === 'stockreport')}${sub('pOrder', 'Order more', view === 'order')}${sub('low', 'Running low', false, badge(low))}</div>` : ''}
+      </nav>
+      <div class="navfoot">
+      <button class="nav ${more ? 'open' : ''}" data-act="deskMore" aria-expanded="${more}">${ic('file')}<span>Data and backups</span>${ic(more ? 'arrowLeft' : 'more')}</button>
+      ${more ? `<div class="subs">${sub('import', 'Import a list')}${sub('export', 'Export to CSV')}${sub('sheetSetup', 'Google Sheet backup')}${sub('history', 'History')}</div>` : ''}
       ${nb('menu', 'gear', 'Settings')}
-      ${inInv && top.length ? `<div class="navsec">Categories</div>${top.map(c => `<button class="nav cat" data-nav="${encP([c.name])}"><span>${esc(c.name)}</span></button>`).join('')}` : ''}
+      </div>
       <div class="sidefoot">${deskInfo && deskInfo.ips && deskInfo.ips[0] ? `Tablets connect to<b>${esc(deskInfo.ips[0])}</b>` : ''}</div>`;
     return;
   }
@@ -332,7 +338,7 @@ function renderSide() {
   s.innerHTML = `<div class="rail-logo"><span class="logo-tag"></span></div>${html}`;
 }
 function renderTop() {
-  const parts = [`<button class="crumb" data-depth="0">${DESK ? ({ dhome: 'Home', sales: 'Sales', stockreport: 'Stock value', vendors: 'Vendors', pos: 'Purchase orders', events: 'Events', tx: 'Transactions', needcount: 'Needs a count', prices: 'Missing prices', discounts: 'Discounts', locs: 'Locations', tags: 'Print stickers', order: 'Order more' }[view] || 'Inventory') : 'Home'}</button>`];
+  const parts = [`<button class="crumb" data-depth="0">${DESK ? ({ dhome: 'Home', items: 'Items', sales: 'Sales', stockreport: 'Stock value', vendors: 'Vendors', pos: 'Purchase orders', events: 'Events', tx: 'Transactions', needcount: 'Needs a count', prices: 'Missing prices', discounts: 'Discounts', locs: 'Locations', tags: 'Print stickers', order: 'Order more' }[view] || 'Inventory') : 'Home'}</button>`];
   nav.forEach((s, i) => parts.push(`<span class="sep">/</span><button class="crumb" data-depth="${i + 1}">${esc(s)}</button>`));
   $('#crumbs').innerHTML = parts.join('');
   $('#backBtn').hidden = !nav.length;

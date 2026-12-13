@@ -1,7 +1,7 @@
 {
-  "build": 15,
-  "version": "3.15",
-  "exe_sha256": "edeb1aad8a28f445e2a8e282bbf7c240f635e7decb0f03e77b4a0028f7fc509e",
-  "apk_sha256": "7314eda47b6c52d67a76fc814aaa80c3e777d8306a62cd7b5e7162ab96860e1a",
-  "notes": "Square-style register on the tablets with a custom amount keypad, phone receipts by QR code and printable receipts, Stock value report with reorder points, vendors and purchase orders, and a Shopify-style size and color grid for adding products."
+  "build": 16,
+  "version": "3.16",
+  "exe_sha256": "01776388a638f025b18d051a44223a9169b7d290da6958a5d70582e59253aa53",
+  "apk_sha256": "5e80ce7b62c0705d723e2e5dc2530baa7a1cb75dea9dd38a889e349068145417",
+  "notes": "New professional look modeled on Square and Shopify: clean white design, Favorites, Library and Keypad on the tablets, a sectioned laptop menu, an Items table with filters and bulk edits, and a dashboard Home."
 }

@@ -24,10 +24,12 @@ const tagTitle = it => isSize(last(it.path)) && it.path.length > 1 ? `${it.path[
 
 // ---------- pages in the main area ----------
 const PAGES = {};
-let report = null, reportAt = 0;
+let report = null, reportAt = 0, reportVer = null;
+// The report is reused for 15 seconds, unless the laptop's data changed since (a sale synced, stock loaded).
 async function getReport(force) {
-  if (!force && report && Date.now() - reportAt < 15000) return report;
-  try { const r = await net(apiUrl('api/report'), { timeout: 8000 }); report = await r.json(); reportAt = Date.now(); } catch { }
+  if (!force && report && Date.now() - reportAt < 15000 && reportVer === serverVersion) return report;
+  const ver = serverVersion;
+  try { const r = await net(apiUrl('api/report'), { timeout: 8000 }); report = await r.json(); reportAt = Date.now(); reportVer = ver; } catch { }
   return report;
 }
 function pageHead(title, sub, actions = '') {
@@ -104,9 +106,9 @@ function printTags() {
   const html = stickerHTML(labels, tagStart);
   const printed = list.map(x => [x.it.id, x.n]);
   const after = () => setTimeout(() => {
-    if (confirm(`Did the ${plural(labels.length, 'sticker')} print correctly? Press OK to clear them from the list, or Cancel to keep them for another try.`)) {
+    askYesNo('Did the stickers print correctly?', `If all ${plural(labels.length, 'sticker')} came out right, clear them from the list. If not, keep them and try again.`, 'Yes, clear the list', () => {
       printed.forEach(([id, n]) => push({ type: 'tags', id, n: -n })); tagStart = 1; commit(); toast('Stickers cleared from the list');
-    }
+    });
   }, 600);
   if (NATIVE && NATIVE.printHtml) { NATIVE.printHtml(html, 'Stock Deck stickers'); after(); return; }
   const f = document.createElement('iframe');
@@ -120,24 +122,41 @@ function printTags() {
 const todayStr = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
 const fmtDate = s => { if (!s) return ''; const [y, m, d] = s.split('-').map(Number); return new Date(y, m - 1, d).toLocaleDateString([], { weekday: 'short', month: 'short', day: 'numeric', year: 'numeric' }); };
 function eventList() { return Object.values(events).filter(e => !e.deleted).sort((a, b) => (a.date || '').localeCompare(b.date || '') || (a.created || 9e12) - (b.created || 9e12) || (a.name || '').localeCompare(b.name || '')); }
+let evOpen = null;
 PAGES.events = g => {
   const today = todayStr(), all = eventList();
   const rep = {}; (report && report.events || []).forEach(r => { rep[r.id] = r; });
-  const row = e => {
-    const r = rep[e.id];
-    const numbers = r && (r.packed || r.sold) ? `<div class="evnums"><span><b>${r.sold}</b> sold</span><span><b>${money(r.cash) || '$0'}</b> cash</span><span><b>${money(r.card) || '$0'}</b> card</span><span><b>${money(r.total) || '$0'}</b> total</span>${r.best ? `<span>Best seller: ${esc(r.best)}</span>` : ''}</div>` : '';
-    return `<div class="evrow ${e.date === today ? 'today' : ''}"><div class="evdate"><b>${esc(fmtDate(e.date))}</b>${e.date === today ? '<span class="evtoday">Today</span>' : ''}</div>
-      <div class="evbody"><div class="dname">${esc(e.name)}</div>${e.notes ? `<p class="muted small">${esc(e.notes)}</p>` : ''}${numbers}
-      ${r && r.items && r.items.length ? `<details><summary>Every item</summary><table class="evtable"><tr><th>Item</th><th>Price</th><th>Packed</th><th>Sold</th><th>Back</th><th>Cash</th><th>Card</th><th>Money</th></tr>${r.items.map(i => `<tr><td>${esc(i.item)}</td><td>${i.has_price ? money(i.price) : 'none'}</td><td>${i.packed}</td><td>${i.sold}</td><td>${i.returned}</td><td>${i.cash}</td><td>${i.card}</td><td>${money(i.money)}</td></tr>`).join('')}</table></details>` : ''}</div>
-      <div class="evact"><button class="btn small" data-evedit="${e.id}">Edit</button></div></div>`;
-  };
+  const $$m = v => typeof svMoney === 'function' ? svMoney(v || 0) : (money(v) || '$0');
   const up = all.filter(e => e.date >= today), past = all.filter(e => e.date < today).reverse();
-  g.innerHTML = pageHead('Events', 'Plan events here first. On the day, the tablet picks the event from this list when you pack.', `<button class="btn primary" id="evNew">${ic('plus')}Plan an event</button>`) +
-    `<h2 class="sec">Today and coming up</h2>${up.map(row).join('') || '<p class="empty">Nothing planned. Use Plan an event.</p>'}` +
-    (past.length ? `<h2 class="sec">Past events</h2>${past.map(row).join('')}` : '') +
+  const upRows = up.map(e => {
+    const live = Object.values(kits).some(k => k.active && k.eid === e.id);
+    return `<tr><td class="nowrap">${esc(fmtDate(e.date))}</td><td><b>${esc(e.name)}</b>${e.notes ? `<small>${esc(e.notes)}</small>` : ''}</td>
+      <td>${e.date === today ? `<span class="badge ${live ? 'ok' : 'info'}">${live ? 'Happening now' : 'Today'}</span>` : '<span class="badge muted">Planned</span>'}</td>
+      <td class="act"><button class="btn small" data-evedit="${e.id}">Edit</button></td></tr>`;
+  }).join('');
+  const pastRows = past.map(e => {
+    const r = rep[e.id] || {}, open = evOpen === e.id, has = r.items && r.items.length;
+    const detail = open && has ? `<tr class="detail"><td colspan="8"><table class="dtable inner"><thead><tr><th>Item</th><th class="num">Price</th><th class="num">Packed</th><th class="num">Sold</th><th class="num">Back</th><th class="num">Money</th></tr></thead>
+      <tbody>${r.items.slice().sort((a, b) => (b.sold || 0) - (a.sold || 0)).map(i => `<tr><td>${esc(i.item.split(' › ').slice(-2).join(' / '))}</td><td class="num">${i.has_price ? esc(money(i.price)) : '<span class="muted">None</span>'}</td><td class="num">${i.packed || 0}</td><td class="num">${i.sold || 0}</td><td class="num">${i.returned || 0}</td><td class="num">${$$m(i.money)}</td></tr>`).join('')}</tbody></table></td></tr>` : '';
+    return `<tr class="${has ? 'click' : ''} ${open ? 'open' : ''}" ${has ? `data-evopen="${e.id}"` : ''}>
+      <td class="nowrap">${has ? `<span class="chev">${ic('chev')}</span>` : '<span class="chev"></span>'}${esc(fmtDate(e.date))}</td>
+      <td><b>${esc(e.name)}</b>${e.notes ? `<small>${esc(e.notes)}</small>` : ''}</td>
+      <td class="num">${r.sold != null ? r.sold : '<span class="muted">0</span>'}</td><td class="num">${$$m(r.cash)}</td><td class="num">${$$m(r.card)}</td><td class="num"><b>${$$m(r.total)}</b></td>
+      <td class="best">${r.best ? esc(r.best.split(' › ').slice(-2).join(' / ')) : '<span class="muted">None</span>'}</td>
+      <td class="act"><button class="btn small" data-evedit="${e.id}">Edit</button></td></tr>${detail}`;
+  }).join('');
+  g.innerHTML = pageHead('Events', 'Plan events here. On the day, tablets pick the event from this list when they pack.', `<button class="btn primary" id="evNew">${ic('plus')}Plan an event</button>`) +
+    `<section class="pcard"><div class="pcard-h"><h2>Today and coming up</h2></div>${upRows ? `<table class="dtable"><thead><tr><th>Date</th><th>Event</th><th>Status</th><th></th></tr></thead><tbody>${upRows}</tbody></table>` : '<div class="dempty small"><p>Nothing planned yet.</p><button class="btn small" id="evNew2">Plan an event</button></div>'}</section>` +
+    (past.length ? `<section class="pcard"><div class="pcard-h"><h2>Past events</h2><span class="muted small">Click an event to see every item</span></div><table class="dtable"><thead><tr><th>Date</th><th>Event</th><th class="num">Sold</th><th class="num">Cash</th><th class="num">Card</th><th class="num">Total</th><th>Best seller</th><th></th></tr></thead><tbody>${pastRows}</tbody></table></section>` : '') +
     (report ? '' : '<p class="muted small">Results show when this device can reach the center laptop.</p>');
   if (!report || Date.now() - reportAt > 15000) getReport(true).then(r => { if (r && view === 'events') PAGES.events($('#grid')); });
 };
+document.addEventListener('click', e => {
+  if (view !== 'events' || e.target.closest('#sheet')) return;
+  if (e.target.closest('#evNew2')) { e.stopPropagation(); openEventEdit(null); return; }
+  const r = e.target.closest('[data-evopen]');
+  if (r && !e.target.closest('button')) { e.stopPropagation(); evOpen = evOpen === r.dataset.evopen ? null : r.dataset.evopen; PAGES.events($('#grid')); }
+}, true);
 function openEventEdit(id) {
   const e = id ? events[id] : { name: '', date: todayStr(), notes: '' };
   openModal(() => {
@@ -154,14 +173,14 @@ function openEventEdit(id) {
       if (!name || !date) { toast('Give the event a name and a date'); return; }
       push({ type: 'event_def', eid: id || 'e' + uid().slice(-10), name, date, notes: $('#evT').value.trim() }); commit(); closeModal(); toast(id ? 'Event saved' : `${name} added for ${fmtDate(date)}`);
     }
-    if (ev.target.id === 'evDel' && confirm(`Delete ${e.name}? Its results are kept in the History, but it won't show here anymore.`)) { push({ type: 'event_def', eid: id, deleted: true }); commit(); closeModal(); toast('Event deleted'); }
+    if (ev.target.id === 'evDel') askYesNo(`Delete ${esc(e.name)}?`, "Its results stay in the History, but it won't show here anymore.", 'Delete event', () => { push({ type: 'event_def', eid: id, deleted: true }); commit(); toast('Event deleted'); });
   };
 }
 
 // ---------- reports ----------
 PAGES.order = g => {
   const r = report;
-  g.innerHTML = pageHead('Order more', 'Things that are selling fast and will run out in about 2 weeks or less, judged by the last 30 days. Something that rarely sells stays off this list even when only a few are left.') +
+  g.innerHTML = pageHead('Order more', 'Selling fast and will run out in about 2 weeks or less, judged by the last 30 days.', typeof ACT.pPOs === 'function' ? `<button class="btn primary" data-act="pPOs">${ic('plus')}Create purchase order</button>` : '') +
     (!r ? '<p class="empty">Loading. This needs the center laptop.</p>' : r.order.length ? `<table class="rtable"><tr><th>Item</th><th>Spot</th><th>Have now</th><th>Gone in 30 days</th><th>Per week</th><th>Runs out in about</th></tr>${r.order.map(o => `<tr data-open="${o.id}"><td>${esc(o.item)}</td><td>${esc(o.loc)}</td><td>${o.have}</td><td>${o.out30}</td><td>${o.per_week}</td><td>${o.days_left <= 0 ? '<b class="down">Out now</b>' : `${Math.max(1, Math.round(o.days_left))} days`}</td></tr>`).join('')}</table>`
       : '<p class="empty">Nothing is running out fast right now.</p>');
   getReport().then(x => { if (x && x !== r && view === 'order') PAGES.order($('#grid')); });
@@ -196,9 +215,9 @@ PAGES.prices = g => {
     if (seen.has(k) || priceOf(it.path) != null || shelved(it)) continue;
     seen.add(k); rows.push(target);
   }
-  g.innerHTML = pageHead('Missing prices', 'These have no price yet, so the tablets can\'t show what to charge. A price on a design covers all its sizes. A price on a folder covers everything inside.') +
-    (rows.length ? `<div class="pricelist">${rows.map(p => `<div class="pricerow"><span class="rname">${esc(p.join(' / '))}</span><span class="dollar">$</span><input class="pin" data-pp="${encP(p)}" inputmode="decimal" placeholder="0.00"></div>`).join('')}</div>
-      <button class="btn primary" id="savePrices">Save prices</button>` : '<p class="empty">Everything has a price.</p>');
+  g.innerHTML = pageHead('Missing prices', 'Tablets can\'t charge for these until they have a price. A price on a design covers every size.', rows.length ? '<button class="btn primary" id="savePrices">Save prices</button>' : '') +
+    (rows.length ? `<section class="pcard"><table class="dtable pricetable"><thead><tr><th>Product</th><th class="num">Price</th></tr></thead><tbody>${rows.map(p => `<tr><td><div class="itname"><span class="ithumb">${artInner(p, true)}</span><span><b>${esc(last(p))}</b><small>${esc(p.slice(0, -1).join(' / '))}</small></span></div></td><td class="num"><label class="money-in"><span>$</span><input class="pin" data-pp="${encP(p)}" inputmode="decimal" placeholder="0.00" aria-label="Price for ${esc(last(p))}"></label></td></tr>`).join('')}</tbody></table></section>`
+      : '<section class="pcard dempty small"><p>Everything has a price.</p></section>');
 };
 function openPrice(path, isFolder) {
   openModal(() => {
@@ -297,7 +316,7 @@ function setPin() {
       if (a !== b) { toast("The two PINs don't match"); return; }
       push({ type: 'setting', key: 'pin_hash', value: pinHash(a) }); commit(); closeModal(); toast('PIN saved. Tablets get it the next time they sync.');
     }
-    if (e.target.id === 'pinOff' && confirm('Turn off the PIN on all tablets?')) { push({ type: 'setting', key: 'pin_hash', value: '' }); commit(); closeModal(); toast('PIN turned off'); }
+    if (e.target.id === 'pinOff') askYesNo('Turn off the PIN?', 'Tablets will open without a PIN, and leader tools will be open to everyone.', 'Turn it off', () => { push({ type: 'setting', key: 'pin_hash', value: '' }); commit(); toast('PIN turned off'); });
   };
 }
 

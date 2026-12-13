@@ -20,25 +20,28 @@ function renderStage() {
   if (!st || sess && sess.kind !== 'pack') { el.hidden = true; return; } // receiving/counting keep their own bar
   el.hidden = false;
   const changed = lastStage !== null && lastStage !== st; lastStage = st;
-  const steps = [['pack', 'Get ready'], ['sell', 'Sell at the event'], ['back', 'Back at center']];
-  const stepper = st === 'center' ? '' : `<ol class="steps">${steps.map(([k, t], i) => {
+  // A slim strip like Square/Shopify: where this tablet is, as a status pill, plus the one or two actions that make sense now.
+  const steps = [['pack', 'Pack'], ['sell', 'Sell'], ['back', 'Wrap up']];
+  const stepper = st === 'center' ? '' : `<ol class="steps" aria-label="Event steps">${steps.map(([k, t], i) => {
     const done = st === 'sell' && k === 'pack', now = k === st;
-    return `<li class="${now ? 'now' : done ? 'done' : ''}"><i>${done ? '✓' : i + 1}</i><span>${t}</span></li>`;
+    return `<li class="${now ? 'now' : done ? 'done' : ''}" ${now ? 'aria-current="step"' : ''}><i>${done ? '✓' : i + 1}</i><span>${t}</span></li>`;
   }).join('')}</ol>`;
-  let body;
+  let pill, text, acts = '';
   if (st === 'center') {
-    body = `<span class="sic">${picSvg('shelf')}</span><div class="stx"><b>At the center</b><span>Selling from the shelves here.</span></div>
-      <button class="sbtn" data-act="event">${ic('event')}Going to an event?</button>`;
+    pill = '<span class="spill gray"><i></i>At the center</span>';
+    text = 'Selling from the shelves here';
+    acts = `<button class="btn small" data-act="event">${ic('event')}Go to an event</button>`;
   } else if (st === 'pack') {
-    body = `<div class="stx"><b>Getting ready for ${esc(event.name)}</b><span>Put things in the box and tap them below. Selling starts when you press Done packing.</span></div>`;
+    pill = `<span class="spill blue"><i></i>Packing</span>`;
+    text = `${esc(event.name)}. Tap what goes in the box, then Done packing`;
   } else {
     const n = Object.values(kits[MY_KIT]?.stock || {}).reduce((a, x) => a + Math.max(0, x), 0);
-    body = `<div class="stx"><b>Selling at ${esc(event.name)}</b><span>${plural(n, 'piece')} in the box. No WiFi needed.</span></div>
-      <button class="sbtn ghost" data-act="packMore">${ic('pack')}Pack more</button>
-      <button class="sbtn" data-act="eventEnd">${ic('home')}We're back</button>`;
+    pill = `<span class="spill green"><i></i>Selling</span>`;
+    text = `${esc(event.name)}. ${plural(n, 'piece')} in the box`;
+    acts = `<button class="btn small" data-act="packMore">${ic('pack')}Pack more</button><button class="btn small" data-act="eventEnd">${ic('home')}Back at center</button>`;
   }
   el.className = `stage s-${st}${changed ? ' swap' : ''}`;
-  el.innerHTML = `${stepper}<div class="srow">${body}</div>`;
+  el.innerHTML = `<div class="srow">${pill}<span class="stext">${text}</span>${stepper}<span class="sacts">${acts}</span></div>`;
 }
 
 // ---------- step 1: the packing screen ----------
@@ -92,7 +95,7 @@ function finishPacking() {
   let n = 0;
   for (const [id, c] of Object.entries(sess.counts)) if (items[id] && c > 0) { push({ type: 'move', id, n: c, from: 'center', to: MY_KIT, eid: event && event.eid }); n += c; }
   sess = null; saveSess(); recompute(); commit(); navigate([]);
-  celebrate('Ready to sell!', `${plural(n, 'piece')} packed for ${event.name}`);
+  celebrate('Packing done', `${plural(n, 'piece')} packed for ${event.name}. You can start selling.`);
 }
 // A yes/no question that works everywhere (some browsers block confirm()).
 function askYesNo(title, text, yes, onYes) {

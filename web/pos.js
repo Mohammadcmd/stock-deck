@@ -33,9 +33,9 @@ function addToCart(id) {
     const guided = typeof guidedOn === 'function' && guidedOn();
     if (guided) guidedAdded(it);
     returning = false; saveCart(); vibrate(15); renderCart();
-    if (typeof registerOn === 'function' && registerOn()) { const f = rgFrom; rgFrom = null; rgAdded(id, f); toast(`${tagTitle(it)} is coming back. Now tap what they're taking instead.`); return; }
+    if (typeof registerOn === 'function' && registerOn()) { const f = rgFrom; rgFrom = null; rgAdded(id, f); toast(`${tagTitle(it)} is coming back. Now tap what they are taking instead.`); return; }
     if (guided) { render(); return; }
-    toast(`${tagTitle(it)} is coming back. Now tap what they're taking instead.`);
+    toast(`${tagTitle(it)} is coming back. Now tap what they are taking instead.`);
     return;
   }
   if (stockHere(id) + backQty(id) - cartQty(id) <= 0) {
@@ -245,7 +245,7 @@ function openCheckout(opts) {
         lines: sold.map(l => ({ name: l.name, n: l.n, price: l.price, list: l.list })), returns: back.map(l => ({ name: l.name, n: l.n, price: l.price })) });
       return;
     }
-    celebrate(total < 0 ? 'Money given back' : total === 0 ? 'Swap saved' : donOnly ? 'Thank you!' : 'Sale done',
+    celebrate(total < 0 ? 'Money given back' : total === 0 ? 'Swap saved' : donOnly ? 'Donation received' : 'Sale complete',
       total < 0 ? money(-total) : total === 0 ? '' : `${money(total)} ${pay === 'cash' ? 'cash' : 'by card'}`);
     toast(total < 0 ? `Saved: gave back ${money(-total)}` : total === 0 ? 'Swap saved' :
       pay === 'cash' ? `Sale saved: ${money(total)} cash${extra.change ? `, ${money(extra.change)} change` : ''}${d}` : `Sale saved: ${money(total)} by card${d}`);

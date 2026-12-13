@@ -1,0 +1,122 @@
+/* Tablet look (3.16), Square POS style. Loads after style.css and before theme.css, so rules here are
+   prefixed with body:not(.desk) where style.css or theme.css would otherwise win. */
+
+/* ---------- left rail: white, simple icons and labels, active in blue ---------- */
+body:not(.desk) #side { width: 88px; padding: 10px 8px; }
+body:not(.desk) .rail { border-radius: 10px; color: #55555c; padding: 10px 2px 8px; }
+body:not(.desk) .rail .ic { width: 24px; height: 24px; }
+body:not(.desk) .rail small { font: 600 11px/1.15 var(--body); margin-top: 4px; }
+body:not(.desk) .rail.on { background: var(--action-soft); color: var(--action); }
+body:not(.desk) .rail.on::before { display: none; }
+body:not(.desk) .rail.lead, body:not(.desk) .rail.ev { color: var(--action); }
+body:not(.desk) .rail-logo .logo-tag { filter: grayscale(1) brightness(.2); }
+
+/* ---------- header on tablets: quieter ---------- */
+body:not(.desk) #top { min-height: 56px; padding: 8px 18px; }
+body:not(.desk) #top .crumb { font-size: 16px; }
+
+/* ---------- event status strip (replaces the big colored banner) ---------- */
+body:not(.desk) #stage { margin: 0; padding: 0 18px; border-radius: 0; color: var(--ink); background: #fff; border-bottom: 1px solid var(--line); }
+body:not(.desk) #stage.s-center, body:not(.desk) #stage.s-pack, body:not(.desk) #stage.s-sell { background: #fff; padding: 0 18px; }
+body:not(.desk) #stage.swap { animation: stripIn .2s ease-out; }
+@keyframes stripIn { from { opacity: .4; } }
+#stage .srow { display: flex; align-items: center; min-height: 52px; }
+.spill { flex: none; display: inline-flex; align-items: center; height: 28px; padding: 0 12px 0 10px; border-radius: 99px; font: 600 13px var(--body); }
+.spill i { width: 8px; height: 8px; border-radius: 4px; margin-right: 7px; background: currentColor; }
+.spill.gray { background: var(--shelf2); color: #4a4a50; }
+.spill.blue { background: var(--action-soft); color: var(--action-dark); }
+.spill.green { background: var(--ok-soft, #e7f5ea); color: var(--ok, #1a7f37); }
+#stage .stext { flex: 1; min-width: 0; margin-left: 12px; font: 500 14px var(--body); color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+#stage .sacts { display: flex; flex: none; }
+#stage .sacts .btn { margin-left: 8px; }
+body:not(.desk) #stage .steps { display: flex; flex: none; margin: 0 6px 0 12px; padding: 0; list-style: none; }
+body:not(.desk) #stage .steps li { flex: none; display: flex; align-items: center; font: 600 13px var(--body); color: var(--faint, #9a9aa1); opacity: 1; }
+body:not(.desk) #stage .steps li + li::before { content: ''; flex: 0 0 18px; height: 1px; background: var(--line); margin: 0 8px; }
+body:not(.desk) #stage .steps li i { width: 22px; height: 22px; border-radius: 11px; border: 1px solid #c9c9cf; font: 600 12px/20px var(--body); font-style: normal; text-align: center; margin-right: 6px; display: inline-block; }
+body:not(.desk) #stage .steps li.now { color: var(--ink); }
+body:not(.desk) #stage .steps li.now i { background: var(--action); border-color: var(--action); color: #fff; }
+body:not(.desk) #stage .steps li.done { color: var(--ok, #1a7f37); }
+body:not(.desk) #stage .steps li.done i { background: var(--ok-soft, #e7f5ea); border-color: var(--ok-soft, #e7f5ea); color: var(--ok, #1a7f37); }
+
+/* ---------- packing (step 1) ---------- */
+body:not(.desk) #grid.packing { padding: 16px 20px 120px; }
+body:not(.desk) .pstep h1 { font: 700 22px var(--body); letter-spacing: -0.02em; margin: 0 0 4px; }
+body:not(.desk) .plead { font-size: 14px; margin-bottom: 14px; }
+body:not(.desk) .psugg { height: 40px; padding: 0 14px; border-radius: 8px; background: #fff; border: 1px solid var(--line); color: var(--action); font: 600 14px var(--body); }
+body:not(.desk) .psugg .ic { width: 18px; height: 18px; }
+body:not(.desk) .ptab { height: 40px; padding: 0 14px 0 10px; border-radius: 99px; border: 1px solid var(--line); font: 600 14px var(--body); }
+body:not(.desk) .ptab .ticon { width: 20px; height: 20px; }
+body:not(.desk) .ptab.on { background: var(--ink); border-color: var(--ink); color: #fff; }
+body:not(.desk) .pgroup { font: 600 13px var(--body); color: var(--muted); margin: 16px 0 8px; }
+body:not(.desk) .prow { border: 1px solid var(--line); border-radius: 10px; box-shadow: none; padding: 10px 12px; margin-bottom: 8px; }
+body:not(.desk) .prow .gart { width: 52px; height: 52px; border-radius: 8px; }
+body:not(.desk) .pname b { font: 600 15px var(--body); } body:not(.desk) .pname span { font-size: 13px; }
+body:not(.desk) .pchip { min-width: 84px; min-height: 60px; border-radius: 10px; background: #fff; border: 1px solid var(--line); }
+body:not(.desk) .pchip b { font: 600 17px var(--body); }
+body:not(.desk) .pchip small { font-size: 11px; }
+body:not(.desk) .pchip.on { background: var(--action-soft); border-color: var(--action); }
+body:not(.desk) .pchip em { background: var(--action); font: 600 13px/26px var(--body); min-width: 26px; height: 26px; top: -8px; right: -8px; }
+body:not(.desk) .pchip.over { border-color: var(--bad); } body:not(.desk) .pchip.over em { background: var(--bad); }
+body:not(.desk) .pminus { background: #fff; color: var(--action); border: 1px solid var(--action); border-right: 0; font: 500 22px var(--body); }
+body:not(.desk) .pfoot { left: 88px; padding: 12px 20px; background: #fff; border-top: 1px solid var(--line); box-shadow: none; }
+body:not(.desk) .pcancel { color: var(--muted); font: 500 14px var(--body); }
+body:not(.desk) .pcount b { font: 700 20px var(--body); } body:not(.desk) .pcount span { font-size: 13px; }
+body:not(.desk) .pdone { height: 52px; padding: 0 22px; border-radius: 10px; background: var(--action); font: 600 17px var(--body); }
+body:not(.desk) .pdone .ic { width: 20px; height: 20px; }
+
+/* ---------- checkout sheet ---------- */
+.sheet .q { font: 600 14px var(--body); color: var(--muted); margin: 18px 0 8px; }
+.sheet .chips { margin: 0 -4px 4px; }
+.sheet .chip { height: 38px; padding: 0 14px; margin: 4px; border-radius: 99px; border: 1px solid var(--line); background: #fff; font: 600 14px var(--body); color: var(--ink); }
+.sheet .chip.on { background: var(--ink); border-color: var(--ink); color: #fff; }
+.cosum { background: var(--shelf2); border-radius: 10px; padding: 12px 14px; font-size: 14px; }
+.cosum .ret { color: #6b4a00; }
+.cototal span { font: 600 15px var(--body); } .cototal b { font: 700 24px var(--body); letter-spacing: -0.02em; }
+.paychoice { grid-gap: 10px; }
+body:not(.desk) .paychoice .btn, .paychoice .btn { height: 76px; border-radius: 10px; font: 600 20px var(--body); color: var(--ink); background: #fff; border: 1px solid var(--line); box-shadow: none; }
+body:not(.desk) .paychoice .btn:active { border-color: var(--action); background: var(--action-soft); }
+body:not(.desk) .btn.paycash, body:not(.desk) .btn.paycard { background: #fff; color: var(--ink); }
+.change { background: var(--shelf2); border-radius: 10px; font-size: 15px; }
+.change.ok { background: var(--ok-soft, #e7f5ea); }
+.change b { font: 700 34px var(--body); color: var(--ok, #1a7f37); letter-spacing: -0.02em; }
+.bigqr svg { width: 340px; height: 340px; border: 1px solid var(--line); border-radius: 12px; padding: 12px; }
+.qrsay { font-size: 15px; color: var(--muted); } .qrsay b { font: 700 18px var(--body); color: var(--ink); }
+.btn.shutter { height: 52px; }
+.setrow.big input { font: 600 30px var(--body); }
+.dollar.big { font: 600 28px var(--body); }
+
+/* ---------- PIN / leader keypad ---------- */
+.lockbox h2 { font: 700 22px var(--body); letter-spacing: -0.02em; }
+.keypad { grid-gap: 10px; }
+.keypad button { height: 64px; border-radius: 10px; border: 1px solid var(--line); background: #fff; font: 500 26px var(--body); }
+.keypad button:active { background: var(--shelf2); transform: none; }
+
+/* ---------- confirmation overlay (packing done etc.): calm, no bounce ---------- */
+.cele { top: 40%; min-width: 280px; padding: 22px 26px 20px; border-radius: 14px; border: 1px solid var(--line); box-shadow: var(--shadow-pop, 0 12px 32px rgba(0,0,0,.14)); animation: celeCalmIn .18s ease-out, celeOut .2s ease-in 1.1s forwards; }
+@keyframes celeCalmIn { from { opacity: 0; transform: translate(-50%, -48%); } to { opacity: 1; transform: translate(-50%, -50%); } }
+.cele b { font: 700 19px var(--body); margin-top: 10px; letter-spacing: -0.01em; color: var(--ink); }
+.cele > span:last-child:not(.celeTick) { font-size: 14px; color: var(--muted); text-align: center; }
+.celeTick svg { width: 44px; height: 44px; }
+.celeTick circle { fill: var(--ok-soft, #e7f5ea); animation: none; }
+.celeTick path { stroke: var(--ok, #1a7f37); stroke-width: 3; stroke-dashoffset: 0; animation: none; }
+
+/* ---------- "Where are you selling today?" ---------- */
+.wherebtn { padding: 14px 16px; }
+.wherebtn .sic { width: 44px; height: 44px; border-radius: 10px; }
+.wherebtn .pic { width: 26px; height: 26px; }
+.wherebtn small { font-size: 14px; }
+.evpick .evopt { border: 1px solid var(--line); background: #fff; }
+.evpick .evopt.today { border-color: var(--action); background: var(--action-soft); }
+
+/* ---------- one-question mode (if a leader switches back to it) ---------- */
+body:not(.desk) .gcat { border-radius: 14px; }
+body:not(.desk) .gcat b { font: 700 30px var(--body); letter-spacing: -0.02em; }
+body:not(.desk) .gstep h1 { font: 700 26px var(--body); letter-spacing: -0.02em; }
+
+@media (prefers-reduced-motion: reduce) { .cele, body:not(.desk) #stage.swap { animation: none; } }
+body:not(.desk) .gcat { background: #fff; color: var(--ink); border: 1px solid var(--line); }
+body:not(.desk) .gcat span { color: var(--muted); }
+body:not(.desk) .gcic { stroke: #8b8b93; }
+body:not(.desk) .gcat:active { border-color: var(--action); background: var(--action-soft); }
+body:not(.desk) .psugg { align-self: flex-start; width: auto; }
+body:not(.desk) .rail-logo .logo-tag { filter: grayscale(1) opacity(.35); }

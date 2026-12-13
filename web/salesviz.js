@@ -3,7 +3,7 @@
 // Everything is worked out here from report.log: [time, item id, pieces, price, pay, event id].
 
 const SV_CAT = ['#257de0', '#f47230', '#00b894']; // tested set: blue, orange, aqua; categories past three share gray
-const SV_OTHER = '#8a948e', SV_BAR = '#257de0', SV_STOCK = '#c9d0cb';
+const SV_OTHER = '#8a948e', SV_BAR = '#006aff', SV_STOCK = '#d4d4d8';
 // $7,540 rather than $7540 (display only; receipts and files keep the plain form)
 const svMoney = v => (v < 0 ? '-$' : '$') + Math.abs(Math.round(v * 100) / 100).toLocaleString('en-US', { maximumFractionDigits: 2 });
 // "Black" alone is unclear, so short names get their folder: "Tote Bags: Black"

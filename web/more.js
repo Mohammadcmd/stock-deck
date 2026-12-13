@@ -95,14 +95,14 @@ ACT.delFor = el => {
   if (el.dataset.single) {
     const id = Object.keys(items).find(k => key(items[k].path) === key(path));
     if (!id) return;
-    if (!confirm(`Delete ${path.join(' / ')} from the inventory? This can't be undone.`)) return;
-    push({ type: 'delete', id }); commit(); toast('Deleted');
+    askYesNo(`Delete ${esc(last(path))}?`, `${esc(path.join(' / '))} comes out of the inventory. This can't be undone.`, 'Delete', () => { push({ type: 'delete', id }); commit(); toast('Deleted'); });
   } else {
     const n = itemsUnder(path).length;
-    if (!confirm(`Delete ${path.join(' / ')} and all ${plural(n, 'size')} in it? This can't be undone.`)) return;
-    push({ type: 'delete_prefix', path });
-    for (const d of [...drafts]) if (startsWith(d.split(SEP), path)) drafts.delete(d);
-    commit(); toast('Deleted');
+    askYesNo(`Delete ${esc(last(path))}?`, `${esc(path.join(' / '))} and all ${plural(n, 'size')} in it come out of the inventory. This can't be undone.`, 'Delete', () => {
+      push({ type: 'delete_prefix', path });
+      for (const d of [...drafts]) if (startsWith(d.split(SEP), path)) drafts.delete(d);
+      commit(); toast('Deleted');
+    });
   }
 };
 
@@ -113,10 +113,11 @@ document.addEventListener('click', e => {
   const pcs = (t.lines || []).reduce((s, l) => s + l.n, 0);
   const kit = t.loc && t.loc !== 'center' && kits[t.loc] && kits[t.loc].active ? t.loc : 'center';
   const where = kit === 'center' ? 'the center' : 'the tablet at ' + (t.event || 'the event');
-  if (!confirm(`Delete this ${money(t.total) || '$0'} ${t.pay} sale? ${plural(pcs, 'piece')} go back to ${where}${t.pay === 'cash' ? ', and give back the cash if they returned it' : '. Refund the card payment on Givebutter yourself'}.`)) return;
-  push({ type: 'void_sale', txid: t.id, to: kit, lines: (t.lines || []).map(l => ({ id: l.id, n: l.n })), returns: (t.returns || []).length ? t.returns.map(l => ({ id: l.id, n: l.n })) : undefined });
-  commit(); t.voided = true; render(); toast('Sale deleted. Stock put back');
-  setTimeout(() => getReport(true).then(() => render()), 1500);
+  askYesNo(`Delete this ${esc(money(t.total) || '$0')} ${esc(t.pay)} sale?`, `${plural(pcs, 'piece')} go back to ${esc(where)}${t.pay === 'cash' ? '. Give back the cash if they returned it.' : '. Refund the card payment on Givebutter yourself.'}`, 'Delete sale', () => {
+    push({ type: 'void_sale', txid: t.id, to: kit, lines: (t.lines || []).filter(l => items[l.id]).map(l => ({ id: l.id, n: l.n })), returns: (t.returns || []).length ? t.returns.map(l => ({ id: l.id, n: l.n })) : undefined });
+    commit(); t.voided = true; render(); toast('Sale deleted. Stock put back');
+    setTimeout(() => getReport(true).then(() => render()), 1500);
+  });
 });
 
 // ---------- updates ----------
@@ -192,39 +193,68 @@ render();
 setTimeout(maybeAskEvent, 300);
 
 // ---------- laptop home: four big jobs and what needs a look ----------
+// Laptop Home (3.16): Shopify-style. Today's numbers, what needs doing, quick actions, what's coming up.
 PAGES.dhome = g => {
-  const h = new Date().getHours();
   const low = Object.values(items).filter(i => i.qty <= settings.low && !shelved(i)).length;
   const noPrice = new Set(Object.values(items).filter(i => priceOf(i.path) == null && !shelved(i)).map(i => key(photoTarget(i)))).size;
   const tags = Object.values(tagQ).reduce((a, b) => a + b, 0);
-  const todayEv = eventList().filter(e => e.date === todayStr());
+  const evs = eventList(), today = todayStr();
+  const todayEv = evs.filter(e => e.date === today), soon = evs.filter(e => e.date >= today).slice(0, 3);
   const out = Object.values(kits).filter(k => k.active).length;
   const toCount = Object.keys(attrs).filter(k => attrs[k].needcount).length;
+  const below = typeof belowReorder === 'function' ? belowReorder().length : 0;
   const empty = !Object.keys(items).length;
-  const card = (act, icon, title, sub, cls) => `<button class="dcardbig ${cls}" data-act="${act}"><span class="dci">${ic(icon)}</span><b>${title}</b><span>${sub}</span></button>`;
+  const fmt$ = v => typeof svMoney === 'function' ? svMoney(v) : (money(v) || '$0');
+  // numbers from the sales log
+  const now = new Date(), mid = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime() / 1000, wk = Date.now() / 1000 - 7 * 86400, wk2 = wk - 7 * 86400;
+  let tM = 0, tN = 0, wM = 0, wN = 0, pM = 0;
+  const txT = new Set();
+  for (const [t, id, n, price] of (report && report.log) || []) {
+    const m = price != null ? n * price : 0;
+    if (t >= mid) { tM += m; tN += n; txT.add(Math.round(t)); }
+    if (t >= wk) { wM += m; wN += n; } else if (t >= wk2) pM += m;
+  }
+  let stockV = 0; for (const it of Object.values(items)) { const p = priceOf(it.path); if (p != null && !shelved(it)) stockV += Math.max(0, it.qty) * p; }
+  const ch = pM > 0 ? Math.round((wM - pM) / pM * 100) : null;
+  const kpi = (act, label, val, sub, tone = '') => `<button class="kpi" data-act="${act}"><span>${label}</span><b>${val}</b><small class="${tone}">${sub}</small></button>`;
+  const r = report;
   const look = [
-    todayEv.length ? [`pEvents`, 'event', `${todayEv.map(e => esc(e.name)).join(', ')} ${todayEv.length === 1 ? 'is' : 'are'} today`] : null,
-    out ? ['events', 'pack', `${plural(out, 'tablet')} out at an event`] : null,
-    low ? ['low', 'warn', `${plural(low, 'item')} running low`] : null,
-    noPrice ? ['pPrices', 'sell', `${plural(noPrice, 'thing')} with no price yet`] : null,
-    typeof belowReorder === 'function' && belowReorder().length ? ['pStockReport', 'receive', `${plural(belowReorder().length, 'design')} at or below the reorder point`] : null,
-    toCount ? ['pNeedCount', 'count', `${plural(toCount, 'thing')} ${toCount === 1 ? 'needs' : 'need'} a count`] : null,
-    tags ? ['pTags', 'scan', `${plural(tags, 'sticker')} waiting to print`] : null,
+    todayEv.length ? ['pEvents', 'event', 'info', `${todayEv.map(e => esc(e.name)).join(', ')} ${todayEv.length === 1 ? 'is' : 'are'} today`, ''] : null,
+    out ? ['events', 'pack', 'info', `${plural(out, 'tablet')} out at an event`, 'See what they took'] : null,
+    below ? ['pStockReport', 'receive', 'warn', `${plural(below, 'design')} at or below the reorder point`, 'Order more'] : null,
+    low ? ['low', 'warn', 'warn', `${plural(low, 'item')} running low`, 'Review'] : null,
+    noPrice ? ['pPrices', 'sell', 'warn', `${plural(noPrice, 'product')} with no price`, 'Add prices'] : null,
+    toCount ? ['pNeedCount', 'count', 'warn', `${plural(toCount, 'product')} ${toCount === 1 ? 'needs' : 'need'} a count`, 'Count them'] : null,
+    tags ? ['pTags', 'scan', 'info', `${plural(tags, 'sticker')} waiting to print`, 'Print'] : null,
   ].filter(Boolean);
-  g.innerHTML = `<div class="dhome">
-    <h1>${h < 12 ? 'Good morning' : h < 18 ? 'Good afternoon' : 'Good evening'}</h1>
-    <p class="d-sub">What do you want to do?</p>
-    ${empty ? `<button class="dseed" data-act="loadPacc"><b>Load PACC's inventory</b><span>Everything from the Palestine Day 2026 count, with prices, plus past events so packing hints work right away.</span></button>` : ''}
-    <div class="dbig">
-      ${card('gReceive', 'receive', 'Add stock', 'A box came in, or you made more', 'c1')}
-      ${card('pEvents', 'event', 'Plan an event', 'Name it and pick the date', 'c2')}
-      ${card('pSales', 'history', 'See sales', "What sold and what's running out", 'c3')}
-      ${card('menu', 'gear', 'Settings', 'PIN, discounts and backups', 'c4')}
+  const quick = [['pItems', 'plus', 'Add product', 'dhAdd'], ['gReceive', 'receive', 'Add stock'], ['pEvents', 'event', 'Plan an event', 'dhEvent'], ['pPOs', 'list', 'Create purchase order'], ['pTags', 'scan', 'Print stickers']];
+  g.innerHTML = pageHead('Home', now.toLocaleDateString([], { weekday: 'long', month: 'long', day: 'numeric' }),
+    `<button class="btn" data-act="pSales">${ic('history')}View sales</button><button class="btn primary" data-dhadd>${ic('plus')}Add product</button>`) + `
+    ${empty ? `<section class="pcard dseedcard"><div><h2>Set up the store</h2><p>Load everything from PACC's Palestine Day 2026 count, with prices and past events, so packing suggestions and reports work right away.</p></div><button class="btn primary" data-act="loadPacc">Load PACC's inventory</button></section>` : ''}
+    <div class="kpis">
+      ${kpi('pSales', "Today's sales", r ? fmt$(tM) : '…', r ? (txT.size ? `${plural(txT.size, 'sale')}, ${plural(tN, 'piece')}` : 'No sales yet today') : 'Loading')}
+      ${kpi('pSales', 'Last 7 days', r ? fmt$(wM) : '…', ch == null ? 'Nothing to compare yet' : `${ch >= 0 ? '↑' : '↓'} ${Math.abs(ch)}% from the week before`, ch == null ? '' : ch >= 0 ? 'up' : 'down')}
+      ${kpi('pSales', 'Pieces sold, 7 days', r ? String(wN) : '…', 'Center and events')}
+      ${kpi('pStockReport', 'Stock value', fmt$(stockV), 'At sale price')}
     </div>
-    <h2>Needs a look</h2>
-    ${look.length ? `<div class="dlook">${look.map(([a, i, t]) => `<button class="dlookrow" data-act="${a}">${ic(i)}<span>${t}</span>${ic('chev')}</button>`).join('')}</div>` : '<p class="dallgood">All good. Nothing needs a look right now.</p>'}
-  </div>`;
+    <div class="dcols">
+      <section class="pcard"><div class="pcard-h"><h2>Needs a look</h2>${look.length ? `<span class="badge ${look.some(x => x[2] === 'warn') ? 'warn' : 'info'}">${look.length}</span>` : ''}</div>
+        ${look.length ? `<div class="tasks">${look.map(([a, i, tone, t, cta]) => `<button class="task" data-act="${a}"><span class="tico ${tone}">${ic(i)}</span><span class="ttxt">${t}</span>${cta ? `<span class="tcta">${cta}</span>` : ''}${ic('chev')}</button>`).join('')}</div>`
+          : `<div class="dempty small"><span class="tico ok">${ic('count')}</span><p>You're all caught up.</p></div>`}</section>
+      <div class="dside">
+        <section class="pcard"><div class="pcard-h"><h2>Quick actions</h2></div><div class="quick">${quick.map(([a, i, t, alt]) => `<button class="qa" ${alt === 'dhAdd' ? 'data-dhadd' : alt === 'dhEvent' ? 'data-dhevent' : `data-act="${a}"`}>${ic(i)}<span>${t}</span></button>`).join('')}</div></section>
+        <section class="pcard"><div class="pcard-h"><h2>Coming up</h2><button class="linkbtn" data-act="pEvents">All events</button></div>
+          ${soon.length ? `<div class="soon">${soon.map(e => { const d = new Date(e.date + 'T12:00'); return `<button class="soonrow" data-act="pEvents"><span class="cal"><small>${d.toLocaleDateString([], { month: 'short' })}</small><b>${d.getDate()}</b></span><span><b>${esc(e.name)}</b><small>${e.date === today ? 'Today' : esc(fmtDate(e.date))}</small></span></button>`; }).join('')}</div>`
+            : `<p class="muted small">Nothing planned. <button class="linkbtn" data-dhevent>Plan an event</button></p>`}</section>
+      </div>
+    </div>`;
+  if (!r || Date.now() - reportAt > 30000) getReport(true).then(x => { if (x && view === 'dhome') PAGES.dhome($('#grid')); }).catch(() => { });
 };
+document.addEventListener('click', e => {
+  if (view !== 'dhome' || e.target.closest('#sheet')) return;
+  if (e.target.closest('[data-dhadd]')) { e.stopPropagation(); if (typeof itAddProduct === 'function') itAddProduct(''); else { view = 'browse'; navigate([]); openAdd({}); } }
+  else if (e.target.closest('[data-dhevent]')) { e.stopPropagation(); if (typeof openEventEdit === 'function') openEventEdit(null); }
+}, true);
 // Things nobody knows the count of yet. Counting or adding stock clears them.
 PAGES.needcount = g => {
   const rows = Object.keys(attrs).filter(k => attrs[k].needcount).map(k => k.split(SEP)).sort((a, b) => a.join('/').localeCompare(b.join('/')));
@@ -233,8 +263,8 @@ PAGES.needcount = g => {
 };
 // One tap fills the laptop with PACC's own stock, prices and history. Safe to tap twice: each change
 // has a fixed id, so the laptop skips anything it already has.
-async function loadPacc() {
-  if (Object.keys(items).length && !confirm("This adds PACC's Palestine Day 2026 inventory. Items you already have stay as they are. Go ahead?")) return;
+async function loadPacc(sure) {
+  if (Object.keys(items).length && sure !== true) { askYesNo("Add PACC's inventory?", "This adds the Palestine Day 2026 inventory. Items you already have stay as they are.", 'Add it', () => loadPacc(true)); return; }
   let data;
   try { data = await (await fetch('pacc_seed.json', { cache: 'no-store' })).json(); } catch (e) { toast("Couldn't read the PACC list. Try again."); return; }
   const have = new Set(Object.values(items).map(it => key(it.path)));
