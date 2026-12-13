@@ -1,7 +1,7 @@
 {
-  "build": 16,
-  "version": "3.16",
-  "exe_sha256": "01776388a638f025b18d051a44223a9169b7d290da6958a5d70582e59253aa53",
-  "apk_sha256": "5e80ce7b62c0705d723e2e5dc2530baa7a1cb75dea9dd38a889e349068145417",
-  "notes": "New professional look modeled on Square and Shopify: clean white design, Favorites, Library and Keypad on the tablets, a sectioned laptop menu, an Items table with filters and bulk edits, and a dashboard Home."
+  "build": 17,
+  "version": "3.17",
+  "exe_sha256": "0f0799e717a0be9d50d6760f1c05155c9c083702a96aefafa0629eeb935df603",
+  "apk_sha256": "1c64307e7ab6f9f8199aade9082b9f9a19743e680294ed4c78b890afa823bd5d",
+  "notes": "New start screen: four big buttons (Event, Inventory, Store, Returns). Selling uses big category buttons with the cart on the right, a check-the-cart step, then cash or card. Events open by themselves or set up in one step. Returns show the difference to pay or give back."
 }

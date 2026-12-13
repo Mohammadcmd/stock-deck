@@ -82,7 +82,7 @@ const sumOf = lines => r2(lines.reduce((s, l) => s + l.sum, 0));
 
 function renderCart() {
   let el = $('#cart');
-  const on = sellMode() && !(typeof guidedOn === 'function' && guidedOn()) && !(typeof registerOn === 'function' && registerOn()); // the guided screens and the register show the sale themselves
+  const on = sellMode() && !(typeof guidedOn === 'function' && guidedOn()) && !(typeof registerOn === 'function' && registerOn()) && !(typeof kioskOn === 'function' && kioskOn()); // 3.17: the start-screen flows show their own cart // the guided screens and the register show the sale themselves
   document.body.classList.toggle('selling', on);
   if (!on) { if (el) el.hidden = true; return; }
   if (!el) { el = document.createElement('aside'); el.id = 'cart'; document.body.appendChild(el); el.addEventListener('click', cartClick); }

@@ -24,6 +24,7 @@ const ICON = {
   camera: '<path d="M4 8h3.5l2-3h5l2 3H20v11H4z"/><circle cx="12" cy="13.5" r="3.5"/>',
   more: '<circle cx="5.5" cy="12" r="1"/><circle cx="12" cy="12" r="1"/><circle cx="18.5" cy="12" r="1"/>',
   plus: '<path d="M12 5v14M5 12h14"/>',
+  check: '<path d="m5 12.5 4.5 4.5L19 7"/>',
   lock: '<rect x="5" y="10.5" width="14" height="10" rx="1.5"/><path d="M8 10.5V7.5a4 4 0 0 1 8 0v3"/>',
   unlock: '<rect x="5" y="10.5" width="14" height="10" rx="1.5"/><path d="M8 10.5V7.5a4 4 0 0 1 7.6-1.7"/>',
   list: '<path d="M8 6h12M8 12h12M8 18h12"/><path d="M4 6h.5M4 12h.5M4 18h.5"/>',
@@ -129,6 +130,7 @@ function addWhat() {
 // ---------- main render ----------
 function render() {
   pruneDrafts();
+  document.body.classList.toggle('kiosk-on', typeof kioskOn === 'function' && kioskOn());
   renderSide(); renderTop(); renderSync(); renderSessBar();
   if (typeof renderStage === 'function') renderStage();
   if (typeof renderCart === 'function') renderCart();
@@ -137,6 +139,7 @@ function render() {
   const moved = screenKey() !== lastScreen; lastScreen = screenKey();
   if (typeof PAGES !== 'undefined' && PAGES[view]) { g.className = 'pageview'; PAGES[view](g); }
   else if (view === 'grid') { g.className = 'matrixview'; renderMatrix(g); }
+  else if (typeof kioskOn === 'function' && kioskOn()) { renderKiosk(g); return; } // 3.17: start screen and its simple flows (start.js)
   else if (typeof packOn === 'function' && packOn()) { renderPacking(g); return; } // step 1 of an event: packing
   else if (typeof registerOn === 'function' && registerOn()) { renderRegister(g); return; } // 3.15: Square-style register (register.js)
   else if (typeof guidedOn === 'function' && guidedOn()) { renderGuided(g); return; } // the guided screens animate themselves
@@ -296,6 +299,7 @@ function renderSide() {
     const badge = n => n ? `<em>${n}</em>` : '';
     s.innerHTML = `<div class="logo"><span class="logo-mark">${ic('sell')}</span><div><b>PACC Store</b><small>Stock Deck</small></div></div>
       <nav class="navlist">
+      <button class="nav navstart ${view === 'kiosk' ? 'on' : ''}" data-act="kiosk">${ic('sell')}<span>Start screen</span></button>
       ${nb('dHome', 'home', 'Home', sec === 'home')}
       ${nb(itemsAct, 'grid', 'Items', sec === 'items' && !g && (view === 'items' || view === 'browse'))}
       ${sec === 'items' ? `<div class="subs">
@@ -338,7 +342,7 @@ function renderSide() {
   s.innerHTML = `<div class="rail-logo"><span class="logo-tag"></span></div>${html}`;
 }
 function renderTop() {
-  const parts = [`<button class="crumb" data-depth="0">${DESK ? ({ dhome: 'Home', items: 'Items', sales: 'Sales', stockreport: 'Stock value', vendors: 'Vendors', pos: 'Purchase orders', events: 'Events', tx: 'Transactions', needcount: 'Needs a count', prices: 'Missing prices', discounts: 'Discounts', locs: 'Locations', tags: 'Print stickers', order: 'Order more' }[view] || 'Inventory') : 'Home'}</button>`];
+  const parts = [`<button class="crumb" data-depth="0">${DESK ? ({ dhome: 'Home', kiosk: 'Start screen', items: 'Items', sales: 'Sales', stockreport: 'Stock value', vendors: 'Vendors', pos: 'Purchase orders', events: 'Events', tx: 'Transactions', needcount: 'Needs a count', prices: 'Missing prices', discounts: 'Discounts', locs: 'Locations', tags: 'Print stickers', order: 'Order more' }[view] || 'Inventory') : 'Home'}</button>`];
   nav.forEach((s, i) => parts.push(`<span class="sep">/</span><button class="crumb" data-depth="${i + 1}">${esc(s)}</button>`));
   $('#crumbs').innerHTML = parts.join('');
   $('#backBtn').hidden = !nav.length;
@@ -1032,7 +1036,9 @@ function openEventEnd() {
     if (e.target.id === 'endEvent') {
       for (const [id, n] of Object.entries(kits[MY_KIT]?.stock || {})) if (items[id] && n !== 0) push({ type: 'move', id, n, from: MY_KIT, to: 'center', eid: event.eid });
       push({ type: 'kit_info', loc: MY_KIT, active: false });
+      push({ type: 'event_def', eid: event.eid, end: Date.now() }); // the event's end time is when selling finished
       const name = event.name;
+      if (typeof ks !== 'undefined') { ks.mode = 'start'; ks.step = null; ksSave(); }
       event = null; save('inv.event', null); quickSell = false; save('inv.quickSell', false); invChosen = true; try { sessionStorage.setItem('sd.inv', '1'); } catch (er) { }
       if (sess && sess.kind === 'pack') { sess = null; saveSess(); }
       closeModal(); commit(); navigate([]);

@@ -7,7 +7,7 @@
    The laptop chooses the screen: appSettings.sell_screen = 'register' (default) or 'guided'
    (the older one-question-at-a-time flow). */
 
-const sellScreen = () => (appSettings.sell_screen === 'guided' ? 'guided' : 'register');
+const sellScreen = () => (appSettings.sell_screen === 'guided' || appSettings.sell_screen === 'register' ? appSettings.sell_screen : 'simple'); // 3.17: the start screen is the default
 // On for volunteers whenever they're selling, and for leaders at an event or with Sell turned on.
 // Packing (stage.js) and receiving/counting sessions win, because `sess` is set then.
 const registerOn = () => !DESK && !sess && view === 'browse' && !query.trim() && sellScreen() === 'register' &&
@@ -324,6 +324,7 @@ ACT.sellSettings = () => {
     $('#sheet').innerHTML = head('Tablet sell screen and receipts') + `
       <p class="q">What should the tablets show when selling?</p>
       <div class="rgpick">
+        <button class="rgopt ${pick === 'simple' ? 'on' : ''}" data-ss="simple"><b>Start screen (simplest)</b><span>Four big buttons: Event, Inventory, Store, Returns. Category buttons, then a cart with Checkout.</span></button>
         <button class="rgopt ${pick === 'register' ? 'on' : ''}" data-ss="register"><b>Register</b><span>Items on the left, the current sale on the right, with Favorites, Library and Keypad tabs.</span></button>
         <button class="rgopt ${pick === 'guided' ? 'on' : ''}" data-ss="guided"><b>One question at a time</b><span>"What are they buying?", then "Which one?", then "Which size?".</span></button>
       </div>

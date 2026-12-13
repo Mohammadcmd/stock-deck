@@ -184,6 +184,7 @@ let invChosen = false;
 try { invChosen = sessionStorage.getItem('sd.inv') === '1'; } catch (e) { }
 function maybeAskEvent() {
   if (DESK || atEvent() || invChosen || sess) return;
+  if (typeof kioskOn === 'function' && sellScreen() === 'simple') return; // 3.17: the start screen asks instead
   if (IN_APP && !settings.server) return; // still connecting to the laptop
   if (!$('#modal').hidden) return;
   openLocation(true);

@@ -57,6 +57,8 @@ type EventDef struct {
 	Notes   string  `json:"notes,omitempty"`
 	Deleted bool    `json:"deleted,omitempty"`
 	Created float64 `json:"created,omitempty"` // when it was made, to keep the sheet in order
+	Start   float64 `json:"start,omitempty"`   // ms; set to "now" by quick setup, or planned on the laptop
+	End     float64 `json:"end,omitempty"`     // ms; recorded when the event is finished
 }
 
 // One line of movement history used for reports.
@@ -260,6 +262,12 @@ func (s *Store) applyExtra(o Op, t float64) (string, error) {
 		if o.has("notes") {
 			e.Notes = o.str("notes")
 		}
+		if v, ok := o["start"].(float64); ok {
+			e.Start = v
+		}
+		if v, ok := o["end"].(float64); ok {
+			e.End = v
+		}
 		if v, ok := o["deleted"].(bool); ok {
 			e.Deleted = v
 		}
@@ -279,7 +287,7 @@ func (s *Store) applyExtra(o Op, t float64) (string, error) {
 	case "setting":
 		k := o.str("key")
 		labels := map[string]string{"pin_hash": "Tablet PIN changed", "card_link": "Card payment link changed", "discounts": "Discounts changed",
-			"vendors": "Vendors changed", "purchase_orders": "Purchase orders changed", "sell_screen": "Tablet sell screen changed", "receipt_note": "Receipt message changed"}
+			"vendors": "Vendors changed", "last_count": "Full count done", "purchase_orders": "Purchase orders changed", "sell_screen": "Tablet sell screen changed", "receipt_note": "Receipt message changed"}
 		if labels[k] == "" {
 			return "", fmt.Errorf("unknown setting")
 		}

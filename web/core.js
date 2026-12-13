@@ -186,14 +186,14 @@ function applyOp(S, op) {
     case 'event_def': {
       if (!op.eid) return;
       const e = Object.assign({ id: op.eid }, ev[op.eid] || {});
-      for (const f of ['name', 'date', 'notes', 'deleted']) if (op[f] !== undefined) e[f] = op[f];
+      for (const f of ['name', 'date', 'notes', 'deleted', 'start', 'end']) if (op[f] !== undefined) e[f] = op[f];
       ev[op.eid] = e; break;
     }
     case 'tags': {
       const id = R(op.id); if (!st[id]) return;
       const v = (tg[id] || 0) + (op.n || 0); if (v > 0) tg[id] = v; else delete tg[id]; break;
     }
-    case 'setting': { if (['pin_hash', 'card_link', 'discounts', 'vendors', 'purchase_orders', 'sell_screen', 'receipt_note'].includes(op.key)) { if (op.value) se[op.key] = op.value; else delete se[op.key]; } break; }
+    case 'setting': { if (['pin_hash', 'card_link', 'discounts', 'vendors', 'purchase_orders', 'sell_screen', 'receipt_note', 'last_count'].includes(op.key)) { if (op.value) se[op.key] = op.value; else delete se[op.key]; } break; }
     case 'sale': {
       for (const l of op.lines || []) { const id = R(l.id); if (st[id] && l.n > 0) add(op.loc, id, -l.n, false); }
       for (const l of op.returns || []) { const id = R(l.id); if (st[id] && l.n > 0) add(op.loc, id, l.n, false); }
