@@ -1,7 +1,7 @@
 {
-  "build": 13,
-  "version": "3.13",
-  "exe_sha256": "62e2e8b91df89bf97973414fbdbca16fb8c8303682003cebd7e3ce8719157738",
-  "apk_sha256": "6b78fe5e0fb08a29ec3274a37de1de1bd801ce071170d10f380f4769748b0f9a",
-  "notes": "Clearer events: a stage bar shows Get ready, Sell at the event and Back at center. Packing has its own screen with suggested amounts from past events. Drawn pictures for items without photos, and smoother transitions."
+  "build": 14,
+  "version": "3.14",
+  "exe_sha256": "b3f495aaade940ee2b9a015b45cdaf05e452bedea34a93ce1db8821bd8e9113e",
+  "apk_sha256": "13b982f098e2ecaa06019b64d10b1a8707fb5f6a4f3aa1ab6f3f117984adb241",
+  "notes": "New Sales page on the laptop: charts you can point at and tap, your MVPs (best sellers) with which sizes sell and what's running out, sales by event, and filters for time and place."
 }

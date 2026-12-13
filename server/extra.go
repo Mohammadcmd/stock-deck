@@ -902,5 +902,29 @@ func (s *Store) report() map[string]any {
 	if months == nil {
 		months = []MonthRow{}
 	}
-	return map[string]any{"order": s.orderMore(now), "top": top, "slow": slow, "months": months, "events": s.eventReports(), "transactions": s.transactions(500)}
+	return map[string]any{"order": s.orderMore(now), "top": top, "slow": slow, "months": months, "events": s.eventReports(), "transactions": s.transactions(500), "log": s.salesLog()}
+}
+
+// salesLog is every sale as [time, item id, pieces (minus for returns), price or null, "cash"/"card"/"", event id],
+// so the laptop's Sales page can filter and chart it any way it likes.
+func (s *Store) salesLog() [][]any {
+	out := [][]any{}
+	for _, a := range s.an {
+		if a.Kind != 'o' && a.Kind != 'u' {
+			continue
+		}
+		if !a.Has && a.Pay == "" {
+			continue // taken out (given away, damaged), not sold
+		}
+		n := a.N
+		if a.Kind == 'u' {
+			n = -n
+		}
+		var price any
+		if a.Has {
+			price = a.Price
+		}
+		out = append(out, []any{math.Round(a.T), s.resolve(a.ID), n, price, a.Pay, a.EID})
+	}
+	return out
 }

@@ -180,8 +180,9 @@ function countUp(root) {
   if (REDUCED_MOTION) return;
   root.querySelectorAll('[data-count]').forEach(el => {
     const end = +el.dataset.count, cash = el.dataset.money === '1', t0 = performance.now(), dur = 650;
-    const show = v => { el.textContent = cash ? (money(v) || '$0') : String(Math.round(v)); };
-    const step = t => { const k = Math.min(1, (t - t0) / dur), e = 1 - Math.pow(1 - k, 3); show(end * e); if (k < 1) requestAnimationFrame(step); else show(end); };
+    const fmt = v => (v < 0 ? '-' : '') + (cash ? '$' : '') + Math.abs(v).toLocaleString('en-US', { maximumFractionDigits: 2 });
+    const show = v => { el.textContent = fmt(Math.round(v)); };
+    const step = t => { const k = Math.min(1, (t - t0) / dur), e = 1 - Math.pow(1 - k, 3); show(end * e); if (k < 1) requestAnimationFrame(step); else el.textContent = fmt(Math.round(end * 100) / 100); };
     show(0); requestAnimationFrame(step);
   });
 }
@@ -327,7 +328,7 @@ function renderSide() {
   s.innerHTML = `<div class="rail-logo"><span class="logo-tag"></span></div>${html}`;
 }
 function renderTop() {
-  const parts = [`<button class="crumb" data-depth="0">${DESK ? (view === 'dhome' ? 'Home' : 'Inventory') : 'Home'}</button>`];
+  const parts = [`<button class="crumb" data-depth="0">${DESK ? ({ dhome: 'Home', sales: 'Sales', events: 'Events', tx: 'Transactions', needcount: 'Needs a count', prices: 'Missing prices', discounts: 'Discounts', locs: 'Locations', tags: 'Print stickers', order: 'Order more' }[view] || 'Inventory') : 'Home'}</button>`];
   nav.forEach((s, i) => parts.push(`<span class="sep">/</span><button class="crumb" data-depth="${i + 1}">${esc(s)}</button>`));
   $('#crumbs').innerHTML = parts.join('');
   $('#backBtn').hidden = !nav.length;
